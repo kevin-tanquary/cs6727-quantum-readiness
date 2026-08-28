@@ -3,4 +3,6 @@ PRETTY_NAME="Kali GNU/Linux Rolling"
 gcc (Debian 15.2.0-17) 15.2.0
 Debian clang version 21.1.8 (7+b1)
 openjdk version "21.0.11" 2026-04-21
+ldd (Debian GLIBC 2.42-16) 2.42
+Python 3.13.12
 ghidra 12.1_PUBLIC
