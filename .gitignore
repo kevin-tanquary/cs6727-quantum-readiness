@@ -2,3 +2,4 @@
 .venv/
 smoke/hello*
 !smoke/hello.c
+test/
