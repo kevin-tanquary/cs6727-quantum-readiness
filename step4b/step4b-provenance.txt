@@ -1,0 +1,15 @@
+== step4b provenance, 2026-08-30T00:45:21-07:00 ==
+openssl tarball: a8f84a39918ec6415ce765d9b429d313ba97b8143169c172e734b9514464f5b2  openssl-3.5.8.tar.gz
+gcc (Debian 15.2.0-17) 15.2.0
+GNU ld (GNU Binutils for Debian) 2.46
+GNU strip (GNU Binutils for Debian) 2.46
+ldd (Debian GLIBC 2.42-16) 2.42
+-- b1-o2-asm --
+CFLAGS=-Wall -O3 -O2
+# Do not edit these manually. Use Configure with --prefix or --openssldir
+-- b2-o2-noasm --
+CFLAGS=-Wall -O3 -O2
+# Do not edit these manually. Use Configure with --prefix or --openssldir
+-- b3-o0-asm --
+CFLAGS=-Wall -O3 -O0
+# Do not edit these manually. Use Configure with --prefix or --openssldir

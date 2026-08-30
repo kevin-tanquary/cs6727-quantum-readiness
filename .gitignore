@@ -3,3 +3,9 @@
 smoke/hello*
 !smoke/hello.c
 test/
+# step 4B: throwaway OpenSSL probe builds - provenance and fixtures tracked
+step4b/openssl-3.5.8.tar.gz 
+step4b/openssl-3.5.8
+step4b/b1-o2-asm/
+step4b/b2-o2-noasm/
+step4b/b3-o0-asm/
