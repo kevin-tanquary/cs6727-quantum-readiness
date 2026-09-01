@@ -1,0 +1,22 @@
+
+== scratch_b1  (1045 objects) ==
+AES fwd S-box     : libcrypto-lib-aes-x86_64.o(x4)
+AES inv S-box     : libcrypto-lib-aes-x86_64.o(x4)
+AES Te (LE Word)  : libcrypto-lib-aes-x86_64.o(x2)
+SHA-256 K[0..1]   : libcrypto-lib-aesni-sha256-x86_64.o(x2), libcrypto-lib-sha256-mb-x86_64.o(x2), libcrypto-lib-sha256-x86_64.o(x2)
+SHA-512 K[0]      : libcrypto-lib-sha512-x86_64.o(x2)
+DES SPtrans[0]    : libcrypto-lib-des_enc.o(x4)
+P-256 order frag  : libcrypto-lib-ec_curve.o
+AES Te0 (C order) : -- nowhere --
+AES Td0 (C order) : -- nowhere --
+
+== scratch_b2  (1013 objects) ==
+AES fwd S-box     : -- nowhere --
+AES inv S-box     : libcrypto-lib-aes_core.o
+AES Te (LE Word)  : -- nowhere --
+SHA-256 K[0..1]   : libcrypto-lib-sha256.o
+SHA-512 K[0]      : libcrypto-lib-sha512.o(x2)
+DES SPtrans[0]    : libcrypto-lib-des_enc.o(x4)
+P-256 order frag  : libcrypto-lib-ec_curve.o
+AES Te0 (C order) : libcrypto-lib-aes_core.o
+AES Td0 (C order) : libcrypto-lib-aes_core.o
