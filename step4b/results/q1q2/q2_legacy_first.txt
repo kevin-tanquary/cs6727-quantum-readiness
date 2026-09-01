@@ -1,0 +1,8 @@
+library: OpenSSL 3.5.8 25 Aug 2026
+-- legacy loaded before any fetch ==
+legacy provider load: OK
+AES-128-CBC    : not available
+DES-ECB        : FETCHED
+-- after explicit OSSL_PROVIDER_load(NULL, "default") --
+default provider load: OK
+AES-128-CBC    : FETCHED
