@@ -9,3 +9,9 @@ step4b/openssl-3.5.8
 step4b/b1-o2-asm/
 step4b/b2-o2-noasm/
 step4b/b3-o0-asm/
+step4b/prov_b1
+step4b/aes_b1
+step4b/aes_b1_stripped
+step4b/aes_b2
+step4b/aes_b2_stripped
+step4b/scratch_*/
