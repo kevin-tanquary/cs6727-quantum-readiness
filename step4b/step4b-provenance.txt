@@ -13,3 +13,18 @@ CFLAGS=-Wall -O3 -O2
 -- b3-o0-asm --
 CFLAGS=-Wall -O3 -O0
 # Do not edit these manually. Use Configure with --prefix or --openssldir
+
+## B1 — apps/openssl version -a (recorded 5 Sep 2026, Q3 cross-check)
+OpenSSL 3.5.8 25 Aug 2026 (Library: OpenSSL 3.5.8 25 Aug 2026)
+built on: Sun Aug 30 07:26:28 2026 UTC
+platform: linux-x86_64
+options:  bn(64,64)
+compiler: gcc -fPIC -pthread -m64 -Wa,--noexecstack -Wall -O3 -O2 -DOPENSSL_USE_NODELETE -DL_ENDIAN -DOPENSSL_PIC -DOPENSSL_BUILDING_OPENSSL -DNDEBUG
+OPENSSLDIR: "/usr/local/ssl"
+ENGINESDIR: "/usr/local/lib64/engines-3"
+MODULESDIR: "/usr/local/lib64/ossl-modules"
+Seeding source: os-specific
+CPUINFO: OPENSSL_ia32cap=0xfffab2235f8bffff:0x18405fc6f1bf27ab:0x00000000bc100510:0x0000000000000000:0x0000000000000000
+# note: compiler line shows '-O3 -O2' — Configure default -O3 with the
+# passed -O2 appended last; gcc honors the last -O flag (prep §1.2 fact 1).
+# configure options are not shown here; see 'perl configdata.pm --options' output above.

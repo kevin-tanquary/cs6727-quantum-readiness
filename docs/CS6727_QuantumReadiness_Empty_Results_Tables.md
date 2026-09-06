@@ -1,0 +1,528 @@
+# CS 6727 — Quantum Readiness: Empty Results Tables
+
+**Version 4 — 27 August 2026.** Project renamed **Quantum Readiness** (formerly Project B). Single crypto library; PQC detection out of scope. Supersedes v1–v3 (same date) throughout; see §10 for the decision log.
+
+Written *before* the corpus generator, per the guardrail carried over from the Project A plan (24 Aug handoff §6.4).
+
+**Purpose.** Every dimension in the corpus must map to a cell in a table below. A dimension with no cell is scope creep and gets cut. A cell with no dimension feeding it is a table that cannot be filled and gets cut. This document is the contract the generator is written against.
+
+**Two-file architecture.** Every table below is a `groupby` over two JSONL files: `manifest.jsonl` (one row per binary, written by the generator) and `results.jsonl` (one row per tool-run, written by the harness). No table is ever hand-maintained. The harness records only what happened; the analysis script decides what counts as correct.
+
+---
+
+## 1. Scope
+
+**One library: OpenSSL.** Two versions:
+
+| Version | Role | Coverage |
+|---|---|---|
+| **3.5 LTS** | Primary target | Full corpus, all 12 configurations |
+| **3.3.1** | Held-out + QED comparability | 4 configurations only (§5) |
+
+3.5 LTS is the right primary target: supported to April 2030, first LTS with full PQC (ML-KEM, ML-DSA, SLH-DSA), and what real payment-estate migrations will actually land on. **Not 4.0** — non-LTS, supported only to May 2027, removes the engine API and several deprecated interfaces, and detects crypto in a version nobody is running.
+
+3.3.1 matches QED's synthetic dataset, so the baseline row is like-for-like. The version axis is justified on its own terms: Function ID databases are hashes of specific compiled function bodies and are therefore version-specific by construction, which makes library version the axis most likely to be overfit.
+
+**Out of scope, named as future work:** mbedTLS, wolfSSL, BoringSSL, Go stdlib, Rust, self-implemented crypto, **PQC detection** (§4.1).
+
+**What the tool answers.** *Which quantum-vulnerable crypto does this binary contain, and what would need migrating.* It does not assess whether migration has already occurred.
+
+**"Quantum readiness" is the correct term for this, and it is a term of art.** The joint CISA/NSA/NIST factsheet *Quantum-Readiness: Migration to Post-Quantum Cryptography* (Aug 2023) defines the readiness activity as preparing a cryptographic inventory and assessing reliance on quantum-vulnerable cryptography in systems and assets, then feeding that inventory into risk assessment. Detecting vulnerable crypto **is** the readiness assessment; PQC detection is not required for the name to be accurate.
+
+**Precision on the claim sentence.** "Assess the quantum readiness of a binary" slightly overreaches — readiness-of-a-thing implies a yes/no that would require PQC knowledge. Use: *supports quantum-readiness assessment by inventorying quantum-vulnerable cryptography in binaries that existing tools cannot process.*
+
+**The limitation to write into the proposal rather than wait to be asked about:** this is a single-library proof of concept. The contribution is the *regime* — static, stripped, optimized — not breadth across libraries. State it plainly; a reviewer will notice either way, and it is only a problem if the proposal overclaims.
+
+**Cheap generalization probe, if time allows.** LibreSSL is an OpenSSL fork, so the corpus programs largely compile unchanged and even the Function ID databases will partially match. Roughly four hours rather than the ~30 an independent library costs. Weaker claim (transfer across a fork, not across an independent implementation) but an excellent cost-to-evidence ratio, and *how much of an OpenSSL FID database survives the fork* is itself an unpublished number.
+
+---
+
+## 2. Unit of measurement
+
+The scoring unit is the **(binary, algorithm) pair**, not the binary.
+
+Ground truth is the set of algorithm families the program actually invokes. Truth is a **set**, not a multiset: SHA-256 called from four places is one pair.
+
+### 2.1 Hash contamination is real and must be recorded
+
+**A trap that will silently corrupt scoring if missed.** RSA-PSS signing calls SHA-256 internally. So does OAEP encryption. So does ECDSA. If the manifest records `truth: ["RSA"]` for `rsa_sign_pss` and the detector correctly reports SHA-256, that correct detection is scored as a **false positive**.
+
+Ground truth must record everything the program actually invokes, including hashes pulled in by padding schemes and signature constructions. This is realistic — real binaries look like this — but it means the SHA-2 row carries a much larger denominator than the others, and Table 2 must show per-row denominators rather than assume they match.
+
+### 2.2 Three detection outcomes, not two
+
+Static linking creates a category that does not exist in QED's dynamic-only world:
+
+| Outcome | Definition | Scored as |
+|---|---|---|
+| **True positive** | Tool names an algorithm in the reachable-truth set | TP |
+| **Incidental** | Tool names an algorithm whose code is linked into the image but never reachable from `main` | Reported separately (Table 3b) — **not** a false positive |
+| **False positive** | Tool names an algorithm whose code is not in the image at all | FP |
+
+Requires a per-binary `linked_not_reachable` annotation, obtained at build time from a linker map (`-Wl,-Map=...`) or `nm` over the static image. Roughly fifteen lines in the generator, and impossible to retrofit after the freeze.
+
+This is also a contribution in its own right: nobody has measured how much crypto noise static linking injects into a CBOM.
+
+### 2.3 Matching granularity
+
+- **Tables 1–4** score at **algorithm-family** level: RSA, ECC, DH, AES, SHA-2, DES-family.
+- **Parameters** — RSA modulus size, curve identity, AES key length, TDEA keying option — are scored **only** in Table 5, and only over pairs already counted TP in Table 1. Keeping them out of the headline table is what makes the best-effort declaration credible.
+- A detection naming only "asymmetric crypto present" without the family scores as a **miss**. The CBOM requires a named algorithm.
+
+### 2.4 The ECDSA/ECDH aliasing rule
+
+ECDSA and ECDH share curve arithmetic and curve constants. A constant scanner that finds P-256 parameters **cannot** distinguish them, and neither can findcrypt-yara.
+
+**Rule:** both map to the scoring family `ECC-<curve>`. Tables 1–4 score at that level; the ECDSA-vs-ECDH disambiguation attempt is scored in Table 5. This is an accurate statement of what constant evidence supports, and it makes the disambiguation an explicit contribution rather than an assumed capability.
+
+### 2.5 What needs no table
+
+The CBOM emits a migration status per algorithm (broken by Shor / weakened by Grover / already deprecated / no action). Given a correct algorithm and parameters, status is a deterministic lookup. Measuring it would be measuring a dictionary. One sentence in the paper, no table.
+
+---
+
+## 3. Build configurations
+
+### 3.1 The optimization axis applies to the library build
+
+The optimization level that affects detectability is the one **OpenSSL** was compiled with, not the test program. A test program at `-O0` linked against an `-O2` libcrypto still contains `-O2` crypto code.
+
+Consequence: OpenSSL 3.5 is built **once per optimization level** — 3 builds, each yielding both `.a` and `.so`. Plus 3.3.1 at `-O2` only. **4 library builds total**, one overnight, then frozen.
+
+**Verify you got the build you asked for.** OpenSSL's Perl `Configure` appends its own optimization flags; setting `CFLAGS` does not reliably override them.
+
+### 3.2 Configuration labels
+
+{`-O0`, `-O2`, `-O2 -flto`} × {dynamic, static} × {unstripped, stripped} = **12 configurations**.
+
+| ID | Opt | Linkage | Symbols |
+|---|---|---|---|
+| C1 | -O0 | dynamic | unstripped |
+| C2 | -O0 | dynamic | stripped |
+| C3 | -O0 | static | unstripped |
+| C4 | -O0 | static | stripped |
+| C5 | -O2 | dynamic | unstripped |
+| C6 | -O2 | dynamic | stripped |
+| C7 | -O2 | static | unstripped |
+| C8 | -O2 | static | stripped |
+| C9 | LTO | dynamic | unstripped |
+| C10 | LTO | dynamic | stripped |
+| C11 | LTO | static | unstripped |
+| C12 | LTO | static | stripped |
+
+`-O1` and `-O3` are **deliberately excluded** — they sit inside the `-O0`→`-O2`→LTO span and add 8 configurations for little discriminating power. Add back only if ahead in October.
+
+Stripping is post-hoc (`strip` a copy), so it doubles cells at near-zero build cost. Static/dynamic requires separate links.
+
+**The static/dynamic and stripped/unstripped axes are not optional.** They *are* the thesis. QED works on dynamic unstripped binaries; the entire claim is that this work operates outside that. Both sides of both axes must exist or the claim cannot be made. The optimization axis is the genuinely open research question — nobody has published how badly function fingerprinting degrades from `-O0` to `-O2`.
+
+### 3.3 Pending axis decision: `no-asm`
+
+**Check at step 4B before the freeze.** OpenSSL builds with hand-written assembly by default, and the AES-NI path uses no S-box table at all. A constant-scanning detector may therefore find **nothing** for AES in a stock build — not because stripping defeated it, but because the table was never there.
+
+If confirmed, `no-asm` versus default assembly matters more to a constant-based detector than `-O0` versus `-O2` does, and is arguably a better third axis than LTO. It is also a finding: constant-scanning crypto detection degrades on optimized builds for a reason commonly misattributed to optimization itself.
+
+Adding it doubles the library builds (4 → 8) and the corpus. Decide before the freeze; it cannot be added after.
+
+---
+
+## 4. Corpus programs
+
+Organised by **detection problem**, not by algorithm name. Several algorithms that look distinct are the same detection problem — AES-128 and AES-256 share an S-box and differ only in key schedule length; the DES variants share tables and code. Program variety within a family is worth more than near-duplicate families, because varied call paths stress a fingerprinting detector in ways a key-length change does not.
+
+| Program | Family | Truth set | Pairs |
+|---|---|---|---|
+| `rsa_sign_pss` | RSA | RSA, SHA-2 | 2 |
+| `rsa_encrypt_oaep` | RSA | RSA, SHA-2 | 2 |
+| `rsa_keygen` | RSA | RSA | 1 |
+| `ecdsa_sign` | ECC | ECC-P256, SHA-2 | 2 |
+| `ecdh_agree` | ECC | ECC-P256 | 1 |
+| `dh_agree` | DH | DH | 1 |
+| `dhparam_gen` | DH | DH | 1 |
+| `aes128_cbc` | AES | AES | 1 |
+| `aes256_gcm` | AES | AES | 1 |
+| `sha256_digest` | SHA-2 | SHA-2 | 1 |
+| `hmac_sha512` | SHA-2 | SHA-2 | 1 |
+| `des_ecb` | DES-family | DES | 1 |
+| `tdes_cbc` | DES-family | TDEA | 1 |
+| `composite_tls` | mixed | ECC-P256, AES, SHA-2 | 3 |
+| `negative_nocrypto` | — | (empty) | 0 |
+
+**15 programs, 19 positive pairs per configuration.**
+
+Port OpenSSL's own example programs rather than writing against the API from scratch — faster, and it makes the functional check trivial. This is the approach QED took.
+
+`negative_nocrypto` must be non-trivial. A `hello world` cannot produce a false positive and therefore measures nothing. Give it a hash-like loop, a lookup table, and bit-twiddling — the things that *should* tempt a constant scanner.
+
+**Thin rows to watch.** Per-configuration denominators by family: SHA-2 = 6, RSA = 5, ECC = 4, AES = 3, DES-family = 2, DH = 2. DH is thinnest and also least important to the payment motivation; if its cells look unstable after first results, add a third DH program rather than reinterpreting the row. **Programs are the cheap axis** — adding one costs an hour and thickens every cell it touches. Configurations and libraries are the expensive axes.
+
+### 4.1 PQC detection — out of scope
+
+**Cut 27 Aug.** The tool looks for quantum-*vulnerable* primitives and modes. A binary using only ML-KEM produces "no quantum-vulnerable crypto found," which is a **correct** report — detecting the ML-KEM would confirm why the answer is nothing but would not change it. PQC detection is not required to answer the question this tool asks.
+
+**The one case where it would matter — hybrid key exchange.** A binary performing X25519 alongside ML-KEM-768 gets flagged for the X25519, but in a hybrid construction the classical half being broken does not break the session. That flag is a false alarm avoidable only by detecting both components *and* recognising the pairing.
+
+That case is out of scope here for two reasons. The target population — terminal firmware, HSM middleware, legacy vendor binaries — is pre-migration by definition; hybrids live in modern TLS stacks, which is a different corpus. And recognising a pairing is a step beyond detecting either component.
+
+**Reporting consequence to handle honestly.** "No findings" is ambiguous between *already migrated* and *detector failed*. The CBOM must not imply the former. Report absence of findings alongside the detector's coverage claim, so a consumer can distinguish a clean binary from a binary the tool could not read.
+
+**Future work paragraph.** PQC detection in stripped static binaries is genuinely unpublished and looks tractable — ML-KEM carries NTT zeta tables and the modulus 3329, ML-DSA constants around q=8380417, exactly the kind of magic numbers that survive `-O2` and `strip`. Worth one paragraph in the paper, not two programs in the corpus.
+
+### 4.2 Table 6 — Primitive availability (resolve at step 4B, gates the generator)
+
+Not a results table, but it must be settled before the generator loop is written.
+
+| Primitive | OpenSSL 3.5 | OpenSSL 3.3.1 | Notes |
+|---|---|---|---|
+| RSA | ✓ | | keymgmt + RSA-SHA2-* signatures fetched from static libcrypto (Q3, T) |
+| ECDSA / ECDH (P-256) | ✓ | | keymgmt fetched; `EVP_PKEY_CTX_set_group_name("P-256")` accepted (Q3, T) |
+| DH (finite field) | ✓ | | keymgmt fetched; `EVP_PKEY_CTX_set_group_name("ffdhe2048")` accepted (Q3, T) |
+| AES-128 / AES-256 | ✓ | | AES-128-CBC, AES-256-GCM fetched, default provider (Q1/Q2, T) |
+| SHA-256 / SHA-512 | ✓ | | SHA2-256, SHA2-512 fetched, default provider (Q3, T) |
+| DES | ⚠ | | legacy provider only. Configure `no-module enable-legacy`; program must `OSSL_PROVIDER_load` **both** `default` and `legacy` (explicit load of any provider suppresses default auto-load — Q2, T) |
+| TDEA | ✓ | | **default** provider in 3.5 (3-key DES-EDE3-CBC and 2-key DES-EDE-CBC), no legacy needed — Q2, T; cheaper than the 26 Aug log assumed |
+
+Legend: ✓ available · ✗ not available · ⚠ behind a non-default build flag (record the flag).
+*3.5 column resolved 5 Sept 2026 (step 4B Q2/Q3): `step4b/results/q1q2/q2_fetch_matrix.txt`, `step4b/results/q3/q3_fetch_matrix.txt`, `step4b/results/q3/q3_cli_list.txt`. 3.3.1 column: fill on the Window 2 held-out build night.*
+
+Apply a **one-evening rule** per stubborn cell. If DES fights back, mark it ✗ and cut the program; the payment motivation stands on AES and RSA regardless.
+
+---
+
+## 5. Corpus size
+
+| Target | Programs | Configs | Binaries |
+|---|---|---|---|
+| OpenSSL 3.5 | 15 | 12 | 180 |
+| OpenSSL 3.3.1 (held-out) | 15 | 4 | 60 |
+| **Total** | | | **240** |
+
+Roughly **120 static / 120 dynamic**, 19 positive pairs per configuration. Both versions now run the same 15 programs, so the corpus is uniform.
+
+**Report every cell as `n/d`, not a bare percentage.** With denominators around 19–21, one miss moves a cell five points.
+
+### 5.1 Runtime
+
+| Binary class | Count | Ghidra each | Subtotal |
+|---|---|---|---|
+| Dynamic (small) | ~120 | ~30 s | ~1 h |
+| Static (3–8 MB) | ~120 | ~5 min | ~10 h |
+| | | **Total** | **~11 h** |
+
+Down from ~22 h in v1 — the single-library rescope roughly halved it. **A full pass is now one overnight run rather than three.** That is the strongest practical argument for the rescope: it buys back iteration speed on the hard problem, which is RSA detection under stripping.
+
+Still true regardless:
+
+1. **Analyze once, cache the Ghidra project.** Detector iterations then run against saved projects in minutes. Without this, every detector tweak costs an overnight.
+2. **Only one tool touches Ghidra** — the custom detector. findcrypt-yara reads raw bytes in under a second; QED uses pyelftools and angr. The harness needs no coordination between Ghidra consumers.
+3. **Keep a ~20-binary development subset.** Full passes at milestones only.
+4. **Resumable and idempotent harness**, keyed on `binary_id + tool`. A 12-hour job that cannot resume from an interruption never finishes on a machine that is also a daily driver.
+
+---
+
+## 6. Held-out split
+
+**Develop against OpenSSL 3.5. Hold back 3.3.1 until the detector is frozen.**
+
+Version, not library, is the axis most likely to be overfit in this project: Function ID databases are hashes of specific compiled function bodies, so they are version-specific by construction. A library-level split was v1's plan; with a single library, the version split tests the same failure mode at a fraction of the cost.
+
+3.3.1 held-out coverage: **C1, C5, C7, C8** — two dynamic unstripped cells for QED comparability, plus static unstripped and stripped at `-O2` for the transfer test.
+
+Build the held-out corpus at the same time as the rest; simply do not look at its detection results until the detector is frozen. Record the freeze date in the repo.
+
+---
+
+## 7. The results tables
+
+### Table 1 — Headline: detection rate by tool × configuration
+
+Cell = recall over positive pairs in that configuration, as `n/d`. OpenSSL 3.5, development split.
+
+| Config | Ours | QED | findcrypt-yara |
+|---|---|---|---|
+| C1 (-O0 dyn unstripped) | | | — |
+| C2 (-O0 dyn stripped) | | | — |
+| C3 (-O0 static unstripped) | | ~ | |
+| C4 (-O0 static stripped) | | ~ | |
+| C5 (-O2 dyn unstripped) | | | — |
+| C6 (-O2 dyn stripped) | | | — |
+| C7 (-O2 static unstripped) | | ~ | |
+| C8 (-O2 static stripped) | | ~ | |
+| C9 (LTO dyn unstripped) | | | — |
+| C10 (LTO dyn stripped) | | | — |
+| C11 (LTO static unstripped) | | ~ | — |
+| C12 (LTO static stripped) | | ~ | — |
+
+Legend: — = not run · ~ = spot-checked only (see coverage notes).
+
+**Three tools.** Stock Ghidra Function ID was dropped as a baseline column: it closed only the "did you just enable a feature Ghidra already had" objection, and its bundled databases target Windows runtimes rather than Linux crypto libraries, so the answer was never in doubt. **Handle that objection in one sentence of prose** — state that Ghidra's bundled FID databases contain no crypto-library coverage and that every database used here was generated as part of this work.
+
+**Function ID remains a detector signal channel** (Table 4) and is the primary mechanism for RSA, which has no constants to scan for. The tool column is gone; the technique is load-bearing.
+
+**findcrypt-yara coverage: C3, C4, C7, C8.** The static configurations — headline regime plus unstripped controls. findcrypt does not read symbols, so its stripped and unstripped scores should be identical; confirming that non-effect is the cleanest way to show findcrypt and QED fail for entirely different reasons. Dynamic rows would add nothing, since a constant scanner is indifferent to linkage.
+
+*Cost note:* YARA on a 5 MB binary runs in well under a second, so full coverage would cost ~2 minutes of compute. The restriction is a bookkeeping choice; the price is a column with gaps that must be explained on every read. Revisit if the gaps become annoying.
+
+*Alternative before freeze:* swap C3/C4 for C11/C12, putting coverage at `-O2` and LTO rather than `-O0` and `-O2`. `-O0` is the easy case nobody deploys. Against it: the current selection covers four of Table 3b's six static rows, which the LTO swap would not improve on.
+
+**QED coverage.** Full runs including angr phase 3 on C1/C5/C9 (inside the authors' stated scope) and on C2/C6/C10 (dynamic stripped — the open question is whether losing `.symtab` while keeping `.dynsym` degrades it).
+
+Static rows: **spot-check, do not sweep.** Run QED on the static unstripped binaries at one optimization level — a statically linked but unstripped binary still has a `.symtab`, so QED may produce something, crash, or return empty, none of which is predictable from the paper — plus two or three static stripped binaries to confirm the expected zero. Report remaining static cells as not run, with a footnote recording the spot-check. Cap runs with `ulimit -v` and a timeout: angr on a fused static call graph at 3.5–5 GB against a 10 GB budget will otherwise swap the WSL2 instance into the ground and take the desktop with it.
+
+**Record three outcomes distinctly** in `results.jsonl`: ran-and-found-nothing, crashed, not-attempted. Different facts; never collapse into a shared zero.
+
+**Framing.** Present QED's static performance as a scope boundary the authors named and this work verified — not as a defeat. "QED gets 0%, we get 74%" against a tool that never claimed to compete reads as padding.
+
+### Table 2 — Per-family survival (own detector)
+
+Where the real finding lives. The central hypothesis: table-based primitives (AES, SHA-2, DES) survive everything; RSA has no magic constants and falls off a cliff once symbols are gone.
+
+Denominators differ per row (§4) — show them.
+
+| Family | d | C1 | C2 | C3 | C4 | C5 | C6 | C7 | C8 | C9 | C10 | C11 | C12 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| RSA | 5 | | | | | | | | | | | | |
+| ECC-P256 | 4 | | | | | | | | | | | | |
+| DH | 2 | | | | | | | | | | | | |
+| AES | 3 | | | | | | | | | | | | |
+| SHA-2 | 6 | | | | | | | | | | | | |
+| DES | 1 | | | | | | | | | | | | |
+| TDEA | 1 | | | | | | | | | | | | |
+
+### Table 3a — False positives and precision
+
+Requires `negative_nocrypto` and the linked-but-unused annotation. Cell = FP count (precision in parentheses).
+
+| Config | Ours | QED | findcrypt-yara |
+|---|---|---|---|
+| C1–C12 | | | C3/C4/C7/C8 only |
+
+*(Expand to full rows in the generated version.)*
+
+### Table 3b — Incidental detection (static configurations)
+
+The static-linking noise result. Cell = mean count per binary of algorithms present in the image but unreachable from `main`.
+
+| Config | Ours | findcrypt-yara |
+|---|---|---|
+| C3 (-O0 static unstripped) | | |
+| C4 (-O0 static stripped) | | |
+| C7 (-O2 static unstripped) | | |
+| C8 (-O2 static stripped) | | |
+| C11 (LTO static unstripped) | | — |
+| C12 (LTO static stripped) | | — |
+
+Dynamic configurations N/A by construction. QED N/A — reachability from `main` is its design, so it cannot produce this category.
+
+**The findcrypt rows carry unusual weight here.** This is the table where a constant scanner looks *worst*: it reports every table in the image with no notion of reachability, so its incidental count should be high exactly where the custom detector's is low. This is one of the clearest demonstrations that constant scanning is not a substitute for what is being built.
+
+### Table 4 — Signal source attribution (own detector, ablation)
+
+**The most operationally useful table** — it tells you what to build and what to abandon. Cell = fraction of that family's true positives in which this signal fired. Signals overlap; rows do not sum to 1.
+
+| Signal | RSA | ECC | DH | AES | SHA-2 | DES/TDEA |
+|---|---|---|---|---|---|---|
+| Dynamic symbol (`.dynsym`) | | | | | | |
+| Constant / table scan | | | | | | |
+| Ghidra Function ID match | | | | | | |
+| Embedded version banner | | | | | | |
+| Reachability from `main` | | | | | | |
+
+Repeat collapsed by configuration class (dynamic-unstripped / static-stripped / etc.) to show which signals degrade. A signal that never fires anywhere is a result *and* permission to delete that code.
+
+The Function ID row for RSA is the one to watch: RSA has no constants, so if FID does not carry that row, nothing will.
+
+### Table 5 — Parameter recovery (best-effort)
+
+Scored **only over pairs already TP in Table 1**. Cell = accuracy as `n/d`.
+
+| Parameter | Dyn unstripped | Dyn stripped | Static unstripped | Static stripped |
+|---|---|---|---|---|
+| RSA modulus size | | | | |
+| EC curve identity | | | | |
+| ECDSA vs ECDH disambiguation | | | | |
+| AES key length (128 vs 256) | | | | |
+| TDEA keying option (2 vs 3 key) | | | | |
+
+Collapsing the optimization axis is deliberate: parameter recovery should hinge on stripping and linkage, not optimization level. Expand if early data contradicts that.
+
+### Table 7 — Held-out (OpenSSL 3.3.1)
+
+Reported after detector freeze. Never merged with Table 1.
+
+| Config | Ours | QED | findcrypt-yara |
+|---|---|---|---|
+| C1 (-O0 dyn unstripped) | | | — |
+| C5 (-O2 dyn unstripped) | | | — |
+| C7 (-O2 static unstripped) | | ~ | |
+| C8 (-O2 static stripped) | | ~ | |
+
+Report development-split and held-out numbers side by side with the freeze date stated. The C1/C5 rows double as the like-for-like QED comparison against their own dataset version.
+
+### Table 8 — Analysis cost
+
+| Tool | Median s/binary (dynamic) | Median s/binary (static) | Peak RSS |
+|---|---|---|---|
+| Ours | | | |
+| QED (phases 1–2) | | | |
+| QED (phase 3, angr) | | | |
+| findcrypt-yara | | | |
+
+The QED phase-3 row doubles as documented evidence for the 10 GB RAM decision, whichever way it falls.
+
+---
+
+## 8. Reverse check: every dimension maps to a cell
+
+| Dimension | Consumed by |
+|---|---|
+| Optimization level (O0/O2/LTO) | Tables 1, 2, 4 |
+| Linkage (static/dynamic) | Tables 1, 2, 3b, 5, 8 |
+| Symbols (stripped/unstripped) | Tables 1, 2, 5 |
+| Library version (3.5 / 3.3.1) | Table 7 |
+| Algorithm family | Tables 2, 4, 5 |
+| Key parameters | Table 5 |
+| Negative programs | Table 3a |
+| Linked-but-unreachable annotation | Table 3b |
+| Composite program | Tables 1, 2 |
+| Runtime / RSS | Table 8 |
+
+**Cut by this check:**
+
+- `-O1` / `-O3` — 8 configurations no table distinguishes from the O0/O2/LTO span.
+- **mbedTLS, wolfSSL, Go stdlib, Rust** — with a single-library scope, no table needs a second target. Go was pulling a ragged 2-cell configuration shape into the design for one column.
+- **BoringSSL** — already dropped 26 Aug.
+- **Self-implemented crypto** — no table consumes it; QED scopes it out without this proposal promising to cover it.
+- **Migration status accuracy** — deterministic lookup (§2.5).
+- **Stock Ghidra FID as a baseline column** — objection handled in prose.
+
+**Pending, decide before freeze:** the `no-asm` axis (§3.3). It would double the library builds and the corpus, and it currently maps to Tables 1, 2, and 4 — so unlike the cuts above, it *does* have cells waiting for it. That makes it the one live scope question.
+
+---
+
+## 9. Manifest schema (the generator's output contract)
+
+```json
+{
+  "binary_id": "openssl35_rsa_sign_pss_O2_static_stripped",
+  "target": "openssl",
+  "library_version": "3.5.8",
+  "library_build_id": "openssl-3.5.8-O2-asm",
+  "program": "rsa_sign_pss",
+  "opt": "O2",
+  "lto": false,
+  "asm": true,
+  "linkage": "static",
+  "stripped": true,
+  "split": "dev",
+  "truth": [
+    {"family": "RSA", "params": {"modulus_bits": 2048}, "role": "sign"},
+    {"family": "SHA-2", "params": {"variant": "SHA-256"}, "role": "internal"}
+  ],
+  "linked_not_reachable": ["AES", "DES"],
+  "build_flags": "-O2",
+  "sha256": "…",
+  "size_bytes": 4193280,
+  "functional_check": "pass",
+  "path": "corpus/openssl-3.5.8/…"
+}
+```
+
+Results contract:
+
+```json
+{
+  "binary_id": "openssl35_rsa_sign_pss_O2_static_stripped",
+  "tool": "ours",
+  "tool_version": "git:abc1234",
+  "detected": [
+    {"family": "RSA", "params": {"modulus_bits": 2048},
+     "signals": ["fid_match", "version_banner"], "confidence": 0.8}
+  ],
+  "wall_s": 284.1,
+  "peak_rss_mb": 1840,
+  "status": "ok"
+}
+```
+
+Notes:
+
+- **The harness records claims, never verdicts.** Do not write `"correct": true`. Scoring rules will change — the incidental-vs-FP question and the ECC aliasing rule are both live — and if correctness is baked into the results file, changing a rule means a 12-hour rerun instead of a one-line edit.
+- `role: "internal"` marks hash usage pulled in by a padding scheme (§2.1) rather than called directly. Keep it in truth; the distinction may be worth reporting.
+- `asm` is present now even though the axis is undecided, so adding it later does not require a manifest migration.
+- `functional_check` is the Quantum Readiness analogue of Project A's equivalence checker, and far simpler: does the program still sign and verify. Failures are excluded from the corpus, not scored as misses.
+- **Drive the generator from a per-target config file**, never a nested hardcoded loop. Keep constant signatures in a data file and banner regexes in a library profile. This is what makes a later mbedTLS slice a config-plus-corpus job rather than a refactor.
+
+---
+
+## 10. Decision log
+
+### Carried in from 26 August
+
+Quantum Readiness (formerly Quantum Readiness) selected · TDEA in scope · BoringSSL dropped · Rust a stretch goal · held-out split, empty-table-first, and corpus freeze retained from the Project A plan · `.wslconfig` fixed at 10 GB / 4 proc / 8 GB swap · Ghidra `MAXMEM=4G`.
+
+### 27 August — v1 (initial table draft)
+
+| Decision | Effect |
+|---|---|
+| Optimization axis = O0 / O2 / LTO | `-O1`, `-O3` cut; 20 → 12 configurations |
+| Incidental detection as a third outcome | Scope **addition**; requires linker-map annotation |
+| ECC aliasing rule (`ECC-<curve>`) | Removes a class of post-hoc argument |
+| Migration-status accuracy needs no table | One table saved |
+| Self-implemented crypto → future work | Cut |
+| Held-out = libraries, not programs | Later superseded |
+
+### 27 August — v2 (this revision)
+
+| Decision | Effect |
+|---|---|
+| **Single library: OpenSSL** | mbedTLS, wolfSSL, Go stdlib, Rust → future work |
+| **OpenSSL 3.5 LTS as primary target** | Not 4.0 (non-LTS, EOL May 2027, engine API removed) |
+| **OpenSSL 3.3.1 as second version** | QED comparability + held-out; FID databases are version-specific |
+| **Held-out = version, not library** | 3.3.1 at C1/C5/C7/C8; FID databases are version-specific, so this tests the same overfit mode at lower cost |
+| **Programs restructured to 6 families** | 11 near-duplicate primitives → 15 varied programs; AES-128/256 and the DES variants become parameter questions, not separate families |
+| **Hash contamination recorded in truth** | Prevents correct SHA detections scoring as false positives |
+| **Stock Ghidra FID dropped as baseline** | 4 → 3 tool columns; objection moves to prose; FID stays as a detector signal |
+| **findcrypt-yara restricted to C3/C4/C7/C8** | Static configurations only |
+| **QED spot-checks static rows** | With `ulimit -v`, timeouts, and three distinct non-result outcomes |
+| **LibreSSL as optional generalization probe** | ~4 h vs ~30 h for an independent library |
+
+### 27 August — v3
+
+| Decision | Effect |
+|---|---|
+| **PQC detection cut** | `mlkem_encap` / `mldsa_sign` removed; corpus uniform at 15 programs across both versions |
+| **Held-out rationale restated** | Version axis justified solely by FID version-specificity, not by the PQC boundary |
+| **Framing narrowed** | Claim scoped to inventorying vulnerable crypto; see v4 for the terminology correction |
+| **"No findings" reporting rule** | CBOM must not imply *already migrated*; report coverage alongside absence |
+
+### 27 August — v4
+
+| Decision | Effect |
+|---|---|
+| **Project renamed Quantum Readiness** | Replaces the "Project B" placeholder throughout |
+| **v3 framing advice corrected** | "Quantum readiness" is a CISA/NSA/NIST term of art meaning cryptographic inventory of quantum-vulnerable crypto — precisely this tool's job. The v3 recommendation to say "vulnerability assessment" instead was wrong and is withdrawn. |
+| **Claim sentence pinned** | *Supports quantum-readiness assessment by inventorying quantum-vulnerable cryptography in binaries existing tools cannot process* |
+| **New citation for motivation** | CISA/NSA/NIST *Quantum-Readiness* factsheet, alongside PCI DSS 4.0 Req. 12.3.3 and NIST IR 8547 |
+
+### Net impact
+
+| Metric | v1 | v2 | Δ |
+|---|---|---|---|
+| Libraries | 4 + Rust stretch | 1 (2 versions) | −75% |
+| Binaries | ≤494 | 240 | −51% |
+| Tool columns | 4 | 3 | −25% |
+| Programs | 13 | 15 | +15% |
+| Positive pairs / config | ~14 | 19 | +36% |
+| Ghidra time per full pass | ~22 h | ~11 h | −50% |
+| Library builds | 9 | 4 | −56% |
+
+Fewer binaries, **more evidence per binary**. The program count rose while the corpus shrank, because the cuts came from the expensive axis (libraries) and the additions went to the cheap one (programs).
+
+### Open, decide before corpus freeze
+
+1. **`no-asm` axis** (§3.3) — the one live scope question. Would double library builds and corpus. Check at step 4B.
+2. **findcrypt coverage**: keep C3/C4/C7/C8 or swap to C7/C8/C11/C12.
+3. **Table 6 resolution** at step 4B, DES/TDEA especially. One-evening rule per cell.
+4. **LibreSSL probe** in or out.
+5. **Proposal language** — adopt the pinned claim sentence from §1; "readiness" is correct and should stay.
