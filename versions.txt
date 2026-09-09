@@ -1,3 +1,4 @@
+# 2026-09-01
 PRETTY_NAME="Kali GNU/Linux Rolling"
 6.18.33.2-microsoft-standard-WSL2
 gcc (Debian 15.2.0-17) 15.2.0
@@ -6,3 +7,23 @@ openjdk version "21.0.11" 2026-04-21
 ldd (Debian GLIBC 2.42-16) 2.42
 Python 3.13.12
 ghidra 12.1_PUBLIC
+# 2026-09-08 post-upgrade — last apt before corpus freeze (full-upgrade 13:00, install deps 13:00)
+PRETTY_NAME="Kali GNU/Linux Rolling"
+6.18.33.2-microsoft-standard-WSL2
+gcc (Debian 15.2.0-17) 15.2.0
+GNU ld (GNU Binutils for Debian) 2.46
+Debian clang version 21.1.8 (7+b1)
+openjdk version "21.0.11" 2026-04-21
+ldd (Debian GLIBC 2.42-16) 2.42
+This is perl 5, version 40, subversion 1 (v5.40.1) built for x86_64-linux-gnu-thread-multi
+Python 3.13.12
+ghidra 12.1_PUBLIC
+GHIDRA_INSTALL_DIR=$HOME/tools/ghidra_12.1_PUBLIC
+# holds: gcc clang binutils openjdk-21-jdk set 2026-08-27 (clang: two-compiler corpus, since dropped; kept, harmless); gcc-15 libc6-dev added 2026-09-09
+apt-mark hold (2026-09-09): binutils clang gcc gcc-15 libc6-dev openjdk-21-jdk
+uv 0.12.10 (x86_64-unknown-linux-gnu)
+Python 3.10.21 (uv-managed, qed-venv)
+qed 04c44fa Wed Apr 2 04:24:23 2025 -0400
+angr 9.2.20 (qed-venv; pycparser==2.22 added — pycparser.ply removed upstream)
+harness venv: Python 3.13.12, packages in requirements.txt
+qed venv: packages in qed-requirements.txt

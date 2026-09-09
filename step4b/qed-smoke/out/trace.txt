@@ -1,0 +1,48 @@
+{
+    "metadata": {
+        "num_apps_before": 2,
+        "num_total_before": 4,
+        "num_apps_after": 1
+    },
+    "QV_apps": [
+        "in/dyn_prov"
+    ],
+    "report": [
+        {
+            "elf": "in/dyn_prov",
+            "trace": [
+                [
+                    "in/dyn_prov",
+                    "main"
+                ],
+                [
+                    "in/dyn_prov",
+                    "probe_asymmetric"
+                ],
+                [
+                    "in/dyn_prov",
+                    "EVP_PKEY_CTX_new_from_name"
+                ],
+                [
+                    "/usr/lib/x86_64-linux-gnu/libcrypto.so.3",
+                    "EVP_PKEY_CTX_new_from_name"
+                ]
+            ],
+            "cryptolib": "/usr/lib/x86_64-linux-gnu/libcrypto.so.3"
+        }
+    ],
+    "app_cfg_time": {
+        "in/qv_openssl_cli": 39.04,
+        "in/dyn_prov": 0.15
+    },
+    "app_size": {
+        "in/qv_openssl_cli": 1115656,
+        "in/dyn_prov": 16968
+    },
+    "lib_cfg_time": {
+        "/usr/lib/x86_64-linux-gnu/libssl.so.3": 56.54
+    },
+    "lib_size": {
+        "/usr/lib/x86_64-linux-gnu/libssl.so.3": 1105856
+    }
+}

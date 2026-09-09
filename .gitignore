@@ -15,3 +15,16 @@ step4b/aes_b1_stripped
 step4b/aes_b2
 step4b/aes_b2_stripped
 step4b/scratch_*/
+
+# 8-9 Sept 2026: QED clone/venvs, smoke inputs, angr state, Ghidra scratch (item 46), Q4 FIDB probe (footnote 1)
+tools/
+step4b/qed-smoke/in/
+step4b/fid-objs/
+step4b/prov_b*
+step4b/aes_b*
+*.pickle
+*.prof
+*.gpr
+*.rep/
+*.lock
+*.fidb

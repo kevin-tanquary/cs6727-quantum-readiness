@@ -1,0 +1,122 @@
+Fontconfig warning: "/usr/share/fontconfig/conf.avail/05-reset-dirs-sample.conf", line 6: unknown element "reset-dirs"
+WARNING | 2026-09-08 14:23:44,783 | cle.loader | The main binary is a position-independent executable. It is being loaded with a base address of 0x400000.
+WARNING | 2026-09-08 14:24:22,925 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x44cc1e in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,926 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x450069 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,938 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x4578f1 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,944 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x45ae10 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,944 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x45e75d in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,945 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x45ec3c in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,946 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x45f866 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,948 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x460926 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,948 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x461bc7 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,949 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x4624a0 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,949 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x462caa in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,950 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x463370 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,952 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x463b9a in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,953 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x4648e1 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,954 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x4668b1 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,956 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x4680f0 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,956 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x469510 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,956 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x469a50 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,957 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x46a590 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,957 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x46ace0 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,958 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x46af77 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,965 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x46e341 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,967 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x470410 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,968 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x470ad4 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,970 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x470ee7 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,974 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x47588e in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,976 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x476d8e in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,976 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x478d49 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,977 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x47928c in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,977 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x479d74 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,977 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x47a76a in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,978 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x47ab4e in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,979 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x47ca0e in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,979 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x47cec6 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,980 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x47e2f7 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,982 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x47e95d in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,982 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x482260 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,982 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x482ddb in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,988 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x485b53 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,992 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x48ddc0 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,993 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x48fa30 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,994 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x492c7e in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,994 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x493657 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,994 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x493b17 in _make_return_edges().
+WARNING | 2026-09-08 14:24:22,994 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x493f36 in _make_return_edges().
+WARNING | 2026-09-08 14:24:23,007 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x49a3bb in _make_return_edges().
+WARNING | 2026-09-08 14:24:23,008 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x4a272d in _make_return_edges().
+WARNING | 2026-09-08 14:24:23,009 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x4a328d in _make_return_edges().
+WARNING | 2026-09-08 14:24:23,010 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x4a4e9c in _make_return_edges().
+WARNING | 2026-09-08 14:24:23,011 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x4a59c0 in _make_return_edges().
+WARNING | 2026-09-08 14:24:23,012 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x4a7420 in _make_return_edges().
+WARNING | 2026-09-08 14:24:23,013 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x4a7b49 in _make_return_edges().
+WARNING | 2026-09-08 14:24:23,014 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x4a8010 in _make_return_edges().
+WARNING | 2026-09-08 14:24:23,058 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x4b39bf in _make_return_edges().
+WARNING | 2026-09-08 14:24:23,058 | angr.analyses.cfg.cfg_fast | No CFGNode is found for function 0x4b3a3f in _make_return_edges().
+WARNING | 2026-09-08 14:24:24,569 | angr.storage.memory_mixins.default_filler_mixin | The program is accessing memory with an unspecified value. This could indicate unwanted behavior.
+WARNING | 2026-09-08 14:24:24,570 | angr.storage.memory_mixins.default_filler_mixin | angr will cope with this by generating an unconstrained symbolic variable and continuing. You can resolve this by:
+WARNING | 2026-09-08 14:24:24,570 | angr.storage.memory_mixins.default_filler_mixin | 1) setting a value to the initial state
+WARNING | 2026-09-08 14:24:24,570 | angr.storage.memory_mixins.default_filler_mixin | 2) adding the state option ZERO_FILL_UNCONSTRAINED_{MEMORY,REGISTERS}, to make unknown regions hold null
+WARNING | 2026-09-08 14:24:24,570 | angr.storage.memory_mixins.default_filler_mixin | 3) adding the state option SYMBOL_FILL_UNCONSTRAINED_{MEMORY,REGISTERS}, to suppress these messages.
+WARNING | 2026-09-08 14:24:24,576 | angr.storage.memory_mixins.default_filler_mixin | Filling memory at 0x7fffffffffeff8c with 4 unconstrained bytes referenced from 0x447ed5 (PLT.OSSL_STORE_LOADER_free+0x55d in qv_openssl_cli (0x47ed5))
+WARNING | 2026-09-08 14:24:25,138 | cle.loader | The main binary is a position-independent executable. It is being loaded with a base address of 0x400000.
+WARNING | 2026-09-08 14:24:31,485 | angr.storage.memory_mixins.default_filler_mixin | Filling register rbp with 8 unconstrained bytes referenced from 0x0 (not part of a loaded object)
+WARNING | 2026-09-08 14:24:31,486 | angr.storage.memory_mixins.default_filler_mixin | Filling register r12 with 8 unconstrained bytes referenced from 0x0 (not part of a loaded object)
+WARNING | 2026-09-08 14:24:31,487 | angr.storage.memory_mixins.default_filler_mixin | Filling register rsp with 8 unconstrained bytes referenced from 0x0 (not part of a loaded object)
+ERROR   | 2026-09-08 14:24:35,244 | angr.analyses.cfg.indirect_jump_resolvers.jumptable.JumpTableProcessor | Unsupported Binop Iop_CasCmpNE32.
+ERROR   | 2026-09-08 14:24:35,245 | angr.analyses.cfg.indirect_jump_resolvers.jumptable.JumpTableProcessor | Unsupported Binop Iop_CasCmpNE32.
+ERROR   | 2026-09-08 14:24:35,252 | angr.analyses.cfg.indirect_jump_resolvers.jumptable.JumpTableProcessor | Unsupported Binop Iop_CasCmpNE32.
+WARNING | 2026-09-08 14:24:35,705 | angr.engines.vex.claripy.ccall | Operation ADD with condition CondNB is not supported in pc_calculate_condition_simple(). Consider implementing.
+WARNING | 2026-09-08 14:24:35,740 | angr.engines.vex.claripy.ccall | Operation ADD with condition CondNB is not supported in pc_calculate_condition_simple(). Consider implementing.
+WARNING | 2026-09-08 14:24:35,776 | angr.engines.vex.claripy.ccall | Operation ADD with condition CondNB is not supported in pc_calculate_condition_simple(). Consider implementing.
+WARNING | 2026-09-08 14:24:35,788 | angr.engines.vex.claripy.ccall | Operation ADD with condition CondNB is not supported in pc_calculate_condition_simple(). Consider implementing.
+ERROR   | 2026-09-08 14:24:35,879 | angr.analyses.cfg.indirect_jump_resolvers.jumptable.JumpTableProcessor | Unsupported Binop Iop_CasCmpNE32.
+ERROR   | 2026-09-08 14:24:35,880 | angr.analyses.cfg.indirect_jump_resolvers.jumptable.JumpTableProcessor | Unsupported Binop Iop_CasCmpNE32.
+ERROR   | 2026-09-08 14:24:48,654 | angr.analyses.cfg.indirect_jump_resolvers.jumptable.JumpTableProcessor | Unsupported Binop Iop_64HLto128.
+ERROR   | 2026-09-08 14:24:48,728 | angr.analyses.cfg.indirect_jump_resolvers.jumptable.JumpTableProcessor | Unsupported Binop Iop_64HLto128.
+ERROR   | 2026-09-08 14:24:50,399 | angr.analyses.cfg.indirect_jump_resolvers.jumptable.JumpTableProcessor | Unsupported Binop Iop_64HLto128.
+ERROR   | 2026-09-08 14:24:50,424 | angr.analyses.cfg.indirect_jump_resolvers.jumptable.JumpTableProcessor | Unsupported Binop Iop_64HLto128.
+ERROR   | 2026-09-08 14:24:50,456 | angr.analyses.cfg.indirect_jump_resolvers.jumptable.JumpTableProcessor | Unsupported Binop Iop_64HLto128.
+ERROR   | 2026-09-08 14:24:50,516 | angr.analyses.cfg.indirect_jump_resolvers.jumptable.JumpTableProcessor | Unsupported Binop Iop_64HLto128.
+ERROR   | 2026-09-08 14:24:50,539 | angr.analyses.cfg.indirect_jump_resolvers.jumptable.JumpTableProcessor | Unsupported Binop Iop_64HLto128.
+ERROR   | 2026-09-08 14:24:50,570 | angr.analyses.cfg.indirect_jump_resolvers.jumptable.JumpTableProcessor | Unsupported Binop Iop_64HLto128.
+WARNING | 2026-09-08 14:25:22,577 | cle.loader | The main binary is a position-independent executable. It is being loaded with a base address of 0x400000.
+Running File-dependency Analysis
+Folder: in ; # elf files: 3
+0 / 3 checked
+Max RAM Usage 170792
+File-dependency Analysis is complete. Running API Analysis.
+Max RAM Usage 170792
+API Analysis is complete. Running Static Trace Analysis.
+CFG for in/qv_openssl_cli takes 39.04
+Not found d2i_SSL_SESSION
+CFG for /usr/lib/x86_64-linux-gnu/libssl.so.3 takes 56.54
+Not found SSL_trace
+CFG for in/dyn_prov takes 0.15
+Max RAM Usage 1401292
+Done. Exiting...
+	Command being timed: "timeout 30m python /home/kevin/cs6727/tools/qed/qed.py in out"
+	User time (seconds): 108.18
+	System time (seconds): 1.75
+	Percent of CPU this job got: 99%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 1:50.82
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 1401292
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 1827
+	Minor (reclaiming a frame) page faults: 371060
+	Voluntary context switches: 5438
+	Involuntary context switches: 416
+	Swaps: 0
+	File system inputs: 603072
+	File system outputs: 155312
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0

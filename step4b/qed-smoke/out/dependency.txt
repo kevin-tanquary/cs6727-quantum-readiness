@@ -1,0 +1,37 @@
+{
+    "metadata": {
+        "num_apps_before": 3,
+        "num_total_before": 8,
+        "num_apps_after": 2,
+        "num_total_after": 4
+    },
+    "QV_apps": [
+        "in/qv_openssl_cli",
+        "in/dyn_prov"
+    ],
+    "report": [
+        {
+            "elf": "/usr/lib/x86_64-linux-gnu/libcrypto.so.3",
+            "path": [
+                "/usr/lib/x86_64-linux-gnu/libcrypto.so.3"
+            ],
+            "type": "root"
+        },
+        {
+            "elf": "in/qv_openssl_cli",
+            "shortest path": [
+                "in/qv_openssl_cli",
+                "/usr/lib/x86_64-linux-gnu/libcrypto.so.3"
+            ],
+            "type": "leaf"
+        },
+        {
+            "elf": "in/dyn_prov",
+            "shortest path": [
+                "in/dyn_prov",
+                "/usr/lib/x86_64-linux-gnu/libcrypto.so.3"
+            ],
+            "type": "leaf"
+        }
+    ]
+}
