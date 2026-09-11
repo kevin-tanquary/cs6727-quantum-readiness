@@ -1,0 +1,20 @@
+scope: 2521 text symbols in step4b/fid-objs/openssl/3.5.8/O2asm (populate summary said 2535 visited)
+all        {'truth': 11510, 'in_scope': 2440, 'exact': 1545, 'base': 0, 'wrong': 125, 'miss_in_scope': 885, 'miss_no_record': 8955}
+ossl_rsa_  {'truth': 74, 'in_scope': 72, 'exact': 64, 'base': 0, 'wrong': 2, 'miss_in_scope': 6, 'miss_no_record': 2}
+BN_mod_exp {'truth': 8, 'in_scope': 8, 'exact': 8, 'base': 0, 'wrong': 0, 'miss_in_scope': 0, 'miss_no_record': 0}
+EVP_       {'truth': 909, 'in_scope': 314, 'exact': 141, 'base': 0, 'wrong': 17, 'miss_in_scope': 173, 'miss_no_record': 578}
+ossl_ec_   {'truth': 123, 'in_scope': 121, 'exact': 102, 'base': 0, 'wrong': 1, 'miss_in_scope': 18, 'miss_no_record': 2}
+SHA256_    {'truth': 4, 'in_scope': 4, 'exact': 3, 'base': 0, 'wrong': 0, 'miss_in_scope': 1, 'miss_no_record': 0}
+AES_       {'truth': 5, 'in_scope': 5, 'exact': 5, 'base': 0, 'wrong': 0, 'miss_in_scope': 0, 'miss_no_record': 0}
+named at non-truth addresses: 0
+wrong examples (addr, truth, fid):
+   0x1ca880 ossl_rsa_pkey_method caseD_0
+   0x1ca890 ossl_rsa_pss_pkey_method caseD_4
+   0x192070 EVP_MD_fetch EVP_CIPHER_fetch
+   0x192210 EVP_MD_CTX_free EVP_CIPHER_CTX_free
+   0x192d90 EVP_MD_CTX_dup EVP_CIPHER_CTX_dup
+   0x193460 EVP_MD_do_all_provided EVP_RAND_do_all_provided
+   0x1a6c30 EVP_SIGNATURE_fetch EVP_RAND_fetch
+   0x2e1420 EVP_ASYM_CIPHER_fetch EVP_RAND_fetch
+   0x2e2950 EVP_CIPHER_meth_free EVP_MD_meth_free
+   0x2f8dd0 EVP_KEYEXCH_fetch EVP_RAND_fetch

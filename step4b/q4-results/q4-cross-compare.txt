@@ -1,0 +1,10 @@
+scope: 2521 text symbols in step4b/fid-objs/openssl/3.5.8/O2asm (populate summary said 2535 visited)
+all        {'truth': 15274, 'in_scope': 2414, 'exact': 178, 'base': 0, 'wrong': 4, 'miss_in_scope': 2236, 'miss_no_record': 12856}
+ossl_rsa_  {'truth': 75, 'in_scope': 72, 'exact': 0, 'base': 0, 'wrong': 0, 'miss_in_scope': 72, 'miss_no_record': 3}
+BN_mod_exp {'truth': 8, 'in_scope': 8, 'exact': 0, 'base': 0, 'wrong': 0, 'miss_in_scope': 8, 'miss_no_record': 0}
+EVP_       {'truth': 909, 'in_scope': 314, 'exact': 0, 'base': 0, 'wrong': 0, 'miss_in_scope': 314, 'miss_no_record': 595}
+ossl_ec_   {'truth': 124, 'in_scope': 121, 'exact': 0, 'base': 0, 'wrong': 0, 'miss_in_scope': 121, 'miss_no_record': 3}
+SHA256_    {'truth': 4, 'in_scope': 4, 'exact': 0, 'base': 0, 'wrong': 0, 'miss_in_scope': 4, 'miss_no_record': 0}
+AES_       {'truth': 5, 'in_scope': 5, 'exact': 5, 'base': 0, 'wrong': 0, 'miss_in_scope': 0, 'miss_no_record': 0}
+named at non-truth addresses: 0
+wrong examples (addr, truth, fid):

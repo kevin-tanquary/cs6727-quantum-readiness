@@ -1,0 +1,43 @@
+$HOME/cs6727/step4b/q4_fid_count.py:48: DeprecationWarning: open_program() is deprecated, use open_project() and program_context() or program_loader() instead.
+  with pyghidra.open_program(a.binary, project_location=a.proj_dir, project_name=a.project, analyze=True) as flat:
+JVM maxMemory   : 4.00 GiB (requested -Xmx4g)
+attach mechanism  : FidFileManager.addUserFidFile(File); user-added list = [('$HOME/cs6727-scratch/fid/openssl35-O2asm.fidb', True)]
+binary            : step4b/prov_b3-o0-asm_stripped
+functions total   : 15748
+named (prep count): 493  -> 0.031   (incl. 311 named thunks)
+named, non-thunk  : 182  -> 0.012
+FID_conflict:     : 0
+FID bookmarks     : 178   (Analysis bookmark categories: {'Non-Returning Function': 3, 'Function ID Analyzer': 178, 'Address Table': 3717})
+analysis wall     : 140.2s (JVM start excluded)
+named list        : $HOME/cs6727-scratch/ghidra/q4-cross-named.txt
+  spot-check ossl_rsa    :   12   ['ossl_rsaz_amm52x20_x1_ifma256', 'ossl_rsaz_amm52x20_x2_ifma256', 'ossl_rsaz_amm52x20_x1_avxifma256', 'ossl_rsaz_amm52x20_x2_avxifma256']
+  spot-check RSA_        :    0   []
+  spot-check BN_mod_exp  :    0   []
+  spot-check bn_mul_mont :    2   ['bn_mul_mont', 'bn_mul_mont_gather5']
+  spot-check EVP_        :    0   []
+  spot-check ossl_ec     :    0   []
+  spot-check SHA256      :    0   []
+  spot-check AES_        :   10   ['_x86_64_AES_encrypt', '_x86_64_AES_encrypt_compact', 'AES_encrypt', '_x86_64_AES_decrypt']
+	Command being timed: "python step4b/q4_fid_count.py step4b/prov_b3-o0-asm_stripped q4-cross --fidb $HOME/cs6727-scratch/fid/openssl35-O2asm.fidb"
+	User time (seconds): 195.51
+	System time (seconds): 47.83
+	Percent of CPU this job got: 168%
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 2:24.32
+	Average shared text size (kbytes): 0
+	Average unshared data size (kbytes): 0
+	Average stack size (kbytes): 0
+	Average total size (kbytes): 0
+	Maximum resident set size (kbytes): 1897528
+	Average resident set size (kbytes): 0
+	Major (requiring I/O) page faults: 53
+	Minor (reclaiming a frame) page faults: 2127485
+	Voluntary context switches: 3144401
+	Involuntary context switches: 25121
+	Swaps: 0
+	File system inputs: 420232
+	File system outputs: 570448
+	Socket messages sent: 0
+	Socket messages received: 0
+	Signals delivered: 0
+	Page size (bytes): 4096
+	Exit status: 0
