@@ -28,3 +28,5 @@ step4b/aes_b*
 *.rep/
 *.lock
 *.fidb
+__pycache__/
+__pycache__/
