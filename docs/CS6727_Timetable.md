@@ -1,6 +1,6 @@
 # CS 6727 Quantum Readiness — Project Timetable
 
-**As of Tuesday 1 September 2026; updated Friday 4 September 2026** (reading criteria integrated from `CS6727_Reading_List.md`; see the 4 Sept progress log); **updated Wednesday 9 September 2026** (Window 1 closed 6 Sept with four criteria carried into Window 2; QED install closed 8 Sept — see the 8–9 Sept progress log §9). Compiled from the 27 Aug tables doc (v4), the 4B prep doc, the 29–31 Aug and 1 Sept progress logs. Dates in **bold** are hard; others are targets.
+**As of Tuesday 1 September 2026; updated Friday 4 September 2026** (reading criteria integrated from `CS6727_Reading_List.md`; see the 4 Sept progress log); **updated Wednesday 9 September 2026** (Window 1 closed 6 Sept with four criteria carried into Window 2; QED install closed 8 Sept — see the 8–9 Sept progress log §9); **updated Friday 11 September 2026** (Q4 closed; `apt-mark showhold` box ticked — see the 11 Sept progress log §6). Compiled from the 27 Aug tables doc (v4), the 4B prep doc, the 29–31 Aug and 1 Sept progress logs. Dates in **bold** are hard; others are targets.
 
 **Exit criteria (MOPs).** Each window closes when every box in its criteria list is checked. "MOP" is used in the systems-engineering sense — *measure of performance*: a binary, task-level completion test, verifiable by a third party from the repo, the log, or the filesystem without asking. (The results tables are the project's measures of *effectiveness*.) Reading criteria follow the same rule: a read closes when its extraction is recorded in the log or a committed notes file, not when the PDF is merely opened. Sequencing rules that constrain a window without being completable tasks appear as footnotes. Update checkboxes here as they close; the progress log records the evidence.
 
@@ -25,7 +25,7 @@ The four environment questions on throwaway probe builds; instructor email.¹
 - [x] Q2 recorded (T) in the 1 Sept log: both fetch outputs committed (`q2_fetch_matrix.txt`, `q2_legacy_first.txt`)
 - [x] Q1 recorded (T) in the 1 Sept log: 4×9 matrix, per-object attribution, both linker maps, hashes, banners committed
 - [x] Q3: Table 6's 3.5 column complete — all 7 cells ✓/✗/⚠-with-flag, committed in the tables doc (commit `5945859`)
-- [ ] Q4: same-opt FID control number and cross-opt (-O2 FIDB vs -O0 binary) number recorded in log, with wall time and peak RSS — *carried into Window 2*
+- [x] Q4: same-opt FID control number and cross-opt (-O2 FIDB vs -O0 binary) number recorded in log, with wall time and peak RSS — *closed 11 Sept in Window 2 (11 Sept log §1): control 1,795 FID matches / 63.3 % in-scope; cross 178 / 7.4 % in-scope, all perlasm, C survival 0 %; 2:24 wall, 1.93 GiB peak per binary*
 - [x] QED installed in Python 3.10 venv; one end-to-end run on any binary completed under `ulimit -v` + `timeout`; outcome logged — *closed 8 Sept in Window 2 (8–9 Sept log §§2–3)*
 - [x] Instructor email sent with items 12–14; send date in log — *satisfied by the instructor-comment responses in Progress Report 1's Appendix, submitted 6 Sept (Addendum 2 §1)*
 - [ ] Snapshot 4 exported; filename and size recorded in log — *carried into Window 2; export after Q4 is committed, before the first frozen build*
@@ -40,7 +40,7 @@ OpenSSL 3.5 at O0 / O2 / LTO + 3.3.1 at O2 via patched `setup.sh` (+ one no-asm 
 - [x] QED apt dependencies installed; last deliberate `apt` upgrade run; both dated in log — **before** any frozen build starts *(both 8 Sept, 8–9 Sept log §2.1; clock times owed in `versions.txt`, item 45)*
 - [ ] 4 (or 5) library builds complete; per-build pre-checks pass (CFLAGS `-O` flag last; enabled/disabled feature grep; `ossl_legacy_provider_init` count ≥ 1) and outputs pasted into provenance file
 - [ ] Table 6's 3.3.1 column complete (both probe binaries rerun against the 3.3.1 build)
-- [ ] `apt-mark showhold` lists `gcc binutils libc6-dev` (or the decision not to hold is recorded) — *currently `binutils clang gcc openjdk-21-jdk`; `libc6-dev`/`gcc-15` decision pending (item 45)*
+- [x] `apt-mark showhold` lists `gcc binutils libc6-dev` (or the decision not to hold is recorded) — *held 9 Sept: `binutils clang gcc gcc-15 libc6-dev openjdk-21-jdk` (9 Sept log §3; box ticked 11 Sept, item 50)*
 - [ ] Post-build snapshot exported; filename and size in log
 - [ ] **Read:** QED paper read in full; §VIII quote extracted verbatim and §IV–V P3-precondition confirmation (what P3 reads from a binary; what breaks without it) recorded in notes/log⁵
 - [ ] **Read:** QED-Lite (ePrint 2026/660) + ML-QED-Lite (ePrint 2026/1419) abstracts/intros/conclusions skimmed; lineage-direction confirmation recorded in log
