@@ -1,5 +1,10 @@
-##!/usr/bin/env bash
+#!/usr/bin/env bash
 # CS 6727 environment setup — Kali on WSL2
+#
+# Environment only. The frozen corpus library builds live in
+# corpus/build_openssl.sh and are never run from here: this script is
+# re-run on the clean-image rebuild (Window 8), which re-analyzes
+# hash-verified corpus files and must not rebuild them.
 set -e
 
 # --- base system ---
@@ -16,7 +21,10 @@ grep -qF "default=$USER" /etc/wsl.conf 2>/dev/null || \
 
 # --- toolchain ---
 sudo apt install -y openjdk-21-jdk gcc clang make cmake binutils python3 python3-pip python3-venv unzip curl wget
-sudo apt-mark hold gcc clang binutils openjdk-21-jdk
+# PATCH (12 Sept): hold list matched to the environment as frozen 8–9 Sept
+# (9 Sept log §3; timetable Window 2). Was `gcc clang binutils openjdk-21-jdk`,
+# which left gcc-15 and libc6-dev floating on a clean-image rebuild.
+sudo apt-mark hold binutils clang gcc gcc-15 libc6-dev openjdk-21-jdk
 
 # --- Ghidra 12.1 ---
 GHIDRA_URL="https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.1_build/ghidra_12.1_PUBLIC_20260513.zip"
@@ -24,10 +32,10 @@ mkdir -p ~/tools
 cd ~/tools
 wget -nc "$GHIDRA_URL"
 unzip -n ghidra_12.1_PUBLIC_*.zip
-# NOTE: this caps the analyzeHeadless launcher only. The PyGhidra library
-# pattern (our actual pipeline) launches its own JVM and never reads this
-# file; set heap via PyGhidra's launcher vmargs when batch runs begin (4B).
-sed -i 's/^MAXMEM=.*/MAXMEM=4G/' ~/tools/ghidra_12.1_PUBLIC/support/analyzeHeadless
+# PATCH (12 Sept): the MAXMEM sed on support/analyzeHeadless is removed. The
+# pipeline is PyGhidra, which launches its own JVM and never reads that file;
+# heap is set per run with HeadlessPyGhidraLauncher.add_vmargs("-Xmx4g")
+# (11 Sept log §1.1, 4.00 GiB confirmed on three runs).
 
 # PATCH: idempotent .bashrc export — the smoke test needed this set by hand.
 GHIDRA_LINE='export GHIDRA_INSTALL_DIR="$HOME/tools/ghidra_12.1_PUBLIC"'

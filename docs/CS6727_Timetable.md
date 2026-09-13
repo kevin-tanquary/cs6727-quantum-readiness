@@ -30,7 +30,6 @@ The four environment questions on throwaway probe builds.¹
 - [x] Q4: same-opt FID control number and cross-opt (-O2 FIDB vs -O0 binary) number recorded in log, with wall time and peak RSS — *closed 11 Sept in Window 2 (11 Sept log §1): control 1,795 FID matches / 63.3 % in-scope; cross 178 / 7.4 % in-scope, all perlasm, C survival 0 %; 2:24 wall, 1.93 GiB peak per binary*
 - [x] QED installed in Python 3.10 venv; one end-to-end run on any binary completed under `ulimit -v` + `timeout`; outcome logged — *closed 8 Sept in Window 2 (8–9 Sept log §§2–3)*
 - [x] Instructor's three proposal comments (QED-line qualification; single-library scope; held-out / fallback / tool-name framing) addressed — *satisfied by the instructor-comment responses in the revised proposal (Addendum 2 §1)*
-- [ ] Snapshot 4 exported; filename and size recorded in log — *carried into Window 2; export after Q4 is committed, before the first frozen build*
 - [ ] **Read:** Kestrel (arXiv 2608.25122) read; complement-claim confirmation (verified against the full paper; erratum to instructor if the problem statement's complement clause is wrong) and transformation-set comparison recorded in log — validates proposal ref [11]⁵ — *carried into Window 2*
 
 ## Window 2 — Frozen corpus library builds (Mon 7 – Sun 13 Sept)
@@ -38,7 +37,8 @@ The four environment questions on throwaway probe builds.¹
 OpenSSL 3.5 at O0 / O2 / LTO + 3.3.1 at O2 via patched `setup.sh` (+ one no-asm build only if decision 9 keeps the subset probe).²
 
 **Exit criteria:**
-- [ ] `setup.sh` patched and committed: sectioned configdata check (enabled/disabled features read from their own sections, never a flat grep), `MAXMEM` sed removed, `no-module enable-legacy` configure line
+- [x] Snapshot 4 exported; filename kali-04-qed.tar and size 10,634,158,080 bytes
+- [x] `setup.sh` patched and committed: sectioned configdata check (enabled/disabled features read from their own sections, never a flat grep), `MAXMEM` sed removed, `no-module enable-legacy` configure line, updated Saturday 12 September 2026
 - [x] QED apt dependencies installed; last deliberate `apt` upgrade run; both dated in log — **before** any frozen build starts *(both 8 Sept, 8–9 Sept log §2.1; clock times filled in `versions.txt` 9 Sept)*
 - [ ] QED cryptolib description JSON located in the clone; filename, entry count, and sha256 recorded in `versions.txt` beside the QED commit and angr version
 - [ ] 4 (or 5) library builds complete; per-build pre-checks pass (CFLAGS `-O` flag last; enabled/disabled feature grep; `ossl_legacy_provider_init` count ≥ 1) and outputs pasted into provenance file

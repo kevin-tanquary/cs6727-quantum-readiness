@@ -30,3 +30,5 @@ step4b/aes_b*
 *.fidb
 __pycache__/
 __pycache__/
+corpus/lib/
+corpus/src/
