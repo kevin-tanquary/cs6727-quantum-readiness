@@ -1,6 +1,6 @@
 # CS 6727 Quantum Readiness — Project Timetable
 
-**As of Tuesday 1 September 2026; updated Friday 4 September 2026** (reading criteria integrated from `CS6727_Reading_List.md`; see the 4 Sept progress log); **updated Wednesday 9 September 2026** (Window 1 closed 6 Sept with four criteria carried into Window 2; QED install closed 8 Sept — see the 8–9 Sept progress log §9); **updated Friday 11 September 2026** (Q4 closed; `apt-mark showhold` box ticked — see the 11 Sept progress log §6); **updated Friday 11 September 2026, second edit** (open-items register retired; every surviving item is now an exit criterion in its window or a standing rule in footnote 6; item numbers and course-deadline references removed — see the 11 Sept progress log). Compiled from the 27 Aug tables doc (v4), the 4B prep doc, and the progress logs from 29 Aug onward. Dates in **bold** are hard; others are targets.
+**As of Tuesday 1 September 2026; updated Friday 4 September 2026** (reading criteria integrated from `CS6727_Reading_List.md`; see the 4 Sept progress log); **updated Wednesday 9 September 2026** (Window 1 closed 6 Sept with four criteria carried into Window 2; QED install closed 8 Sept — see the 8–9 Sept progress log §9); **updated Friday 11 September 2026** (Q4 closed; `apt-mark showhold` box ticked — see the 11 Sept progress log §6); **updated Friday 11 September 2026, second edit** (open-items register retired; every surviving item is now an exit criterion in its window or a standing rule in footnote 6; item numbers and course-deadline references removed — see the 11 Sept progress log). Compiled from the 27 Aug tables doc (v4), the 4B prep doc, and the progress logs from 29 Aug onward; **updated Saturday 12 September 2026 second edit** (Window 2 build box split; Window 6 LTO-FIDB note; Window 8 QED-install box — see the 12 Sept progress log §§5–6). Dates in **bold** are hard; others are targets.
 
 **Exit criteria (MOPs).** Each window closes when every box in its criteria list is checked. "MOP" is used in the systems-engineering sense — *measure of performance*: a binary, task-level completion test, verifiable by a third party from the repo, the log, or the filesystem without asking. (The results tables are the project's measures of *effectiveness*.) Reading criteria follow the same rule: a read closes when its extraction is recorded in the log or a committed notes file, not when the PDF is merely opened. Sequencing rules that constrain a window without being completable tasks appear as footnotes. Update checkboxes here as they close; the progress log records the evidence.
 
@@ -38,7 +38,8 @@ OpenSSL 3.5 at O0 / O2 / LTO + 3.3.1 at O2 via patched `setup.sh` (+ one no-asm 
 
 **Exit criteria:**
 - [x] Snapshot 4 exported; filename kali-04-qed.tar and size 10,634,158,080 bytes
-- [x] `setup.sh` patched and committed: sectioned configdata check (enabled/disabled features read from their own sections, never a flat grep), `MAXMEM` sed removed, `no-module enable-legacy` configure line, updated Saturday 12 September 2026
+- [x] `setup.sh` environment-only and committed: `MAXMEM` sed removed, hold list matched to the 9 Sept holds (`binutils clang gcc gcc-15 libc6-dev openjdk-21-jdk`), shebang fixed; no library build in the file — *committed 12 Sept, `c50bc4f`*
+- [ ] `corpus/build_openssl.sh` committed and proven by one clean run: four configure lines (`no-module enable-legacy`; shared kept so each build yields `.a` and `.so`), sectioned configdata check (features read from their own sections, never a flat grep), `-O` flag last in CFLAGS, `ossl_legacy_provider_init` count ≥ 1, per-build provenance appended to `corpus/lib-provenance.txt` — *script committed 12 Sept, `c50bc4f`; closes on the first passing build*
 - [x] QED apt dependencies installed; last deliberate `apt` upgrade run; both dated in log — **before** any frozen build starts *(both 8 Sept, 8–9 Sept log §2.1; clock times filled in `versions.txt` 9 Sept)*
 - [ ] QED cryptolib description JSON located in the clone; filename, entry count, and sha256 recorded in `versions.txt` beside the QED commit and angr version
 - [ ] 4 (or 5) library builds complete; per-build pre-checks pass (CFLAGS `-O` flag last; enabled/disabled feature grep; `ossl_legacy_provider_init` count ≥ 1) and outputs pasted into provenance file
@@ -95,7 +96,7 @@ The 240 binaries, hashed and frozen; held-out set sealed.
 Constants + Function ID + banners + reachability; resumable harness.⁴
 
 **Exit criteria:**
-- [ ] FID channel design recorded before the detector freeze: one FIDB (unknown-build case) / one FIDB per 3.5 optimization level (oracle case) / both reported as a pair per configuration; **no FIDB is ever built from the 3.3.1 held-out set**
+- [ ] FID channel design recorded before the detector freeze: one FIDB (unknown-build case) / one FIDB per 3.5 optimization level (oracle case) / both reported as a pair per configuration; if a per optimization FIDB is chosen, the LTO FIDB cannot be built from ar x of the LTO archive (GIMPLE, no machine code) — it must come from an unstripped linked program; record the method.**no FIDB is ever built from the 3.3.1 held-out set**
 - [ ] Corpus FIDB build procedure written down, including that `CreateMultipleLibraries`' first prompt (the results-file chooser) truncates whatever file it is pointed at — type the filename or cancel; never browse the FIDB directory
 - [ ] QED P3 mode for the Table 1 baseline recorded (normal / conservative / both, with the normal column derived from traced entries if both) and stored in harness metadata
 - [ ] Harness runs resumably over the ~20-binary dev subset with cached Ghidra projects; interrupted run resumes without rework
@@ -125,6 +126,7 @@ One pass over the sealed set; baseline spot-checks; table generation.
 
 **Exit criteria:**
 - [ ] Clean-image rebuild re-analyzes hash-verified corpus files; hashes match the freeze manifest; result in log
+- [ ] QED install reproducible from the repo: Python 3.10 venv creation, angr pin and qed-requirements.txt scripted (in setup.sh or a sibling), verified on the clean-image rebuild
 - [ ] Related work includes Kestrel contrast, QED §VIII quote, rule-set gap (findcrypt/kionactf)
 - [ ] Evaluation chapter states why Tables 2 and 5 carry no QED column, and states once that held-out C1 rows are program -O0 / library -O2
 - [ ] Future work names structure-based matching (normalized instruction sequences, CFG shape, constant anchoring) as the answer to byte-hash matching's failure across optimization levels, citing the Q4 numbers
