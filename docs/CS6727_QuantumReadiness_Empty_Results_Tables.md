@@ -1,5 +1,7 @@
 # CS 6727 — Quantum Readiness: Empty Results Tables
 
+**Version 5 — 15 September 2026.** Decision 9 resolved (`no-asm` is a subset probe, not an axis); five library builds frozen; Table 6 complete in both columns; §9 schema aligned with the Window 3 manifest fields. Edits confined to §§3.1, 3.3, 4.2, 5, 6, 7 (Table 4 note), 8, 9, 10; see §10 v5 and the 1, 14 and 15 Sept progress logs. Supersedes v4.
+
 **Version 4 — 27 August 2026.** Project renamed **Quantum Readiness** (formerly Project B). Single crypto library; PQC detection out of scope. Supersedes v1–v3 (same date) throughout; see §10 for the decision log.
 
 Written *before* the corpus generator, per the guardrail carried over from the Project A plan (24 Aug handoff §6.4).
@@ -87,7 +89,7 @@ The CBOM emits a migration status per algorithm (broken by Shor / weakened by Gr
 
 The optimization level that affects detectability is the one **OpenSSL** was compiled with, not the test program. A test program at `-O0` linked against an `-O2` libcrypto still contains `-O2` crypto code.
 
-Consequence: OpenSSL 3.5 is built **once per optimization level** — 3 builds, each yielding both `.a` and `.so`. Plus 3.3.1 at `-O2` only. **4 library builds total**, one overnight, then frozen.
+Consequence: OpenSSL 3.5 is built **once per optimization level** — 3 builds, each yielding both `.a` and `.so`. Plus 3.3.1 at `-O2` only, plus the 3.5 `no-asm` -O0 probe build (§3.3). **5 library builds total** — *frozen 14 Sept 2026 via `corpus/build_openssl.sh` as `3.5.8-O0`, `3.5.8-O2`, `3.5.8-LTO`, `3.3.1-O2`, `3.5.8-O0-noasm`; one provenance block each in `corpus/lib-provenance.txt` (14 Sept log §1). Never rebuilt in place.*
 
 **Verify you got the build you asked for.** OpenSSL's Perl `Configure` appends its own optimization flags; setting `CFLAGS` does not reliably override them.
 
@@ -116,13 +118,13 @@ Stripping is post-hoc (`strip` a copy), so it doubles cells at near-zero build c
 
 **The static/dynamic and stripped/unstripped axes are not optional.** They *are* the thesis. QED works on dynamic unstripped binaries; the entire claim is that this work operates outside that. Both sides of both axes must exist or the claim cannot be made. The optimization axis is the genuinely open research question — nobody has published how badly function fingerprinting degrades from `-O0` to `-O2`.
 
-### 3.3 Pending axis decision: `no-asm`
+### 3.3 `no-asm` — resolved 14 Sept 2026 as a subset probe, not an axis (decision 9)
 
-**Check at step 4B before the freeze.** OpenSSL builds with hand-written assembly by default, and the AES-NI path uses no S-box table at all. A constant-scanning detector may therefore find **nothing** for AES in a stock build — not because stripping defeated it, but because the table was never there.
+**The v4 premise was wrong.** Step 4B Q1 (1 Sept log §4, T) showed that a stock asm build *does* carry the AES tables — perlasm layout in `aes-x86_64.o` (byte S-boxes both directions, Te words in `0xa56363c6` order) — and that `no-asm` does not remove them but changes their **form**: classic table-based C (`aes_core.c` line 692) with Te/Td words in C byte order and the inverse S-box as bytes. A genuinely table-free AES needs an explicit `-DOPENSSL_AES_CONST_TIME` build, which Configure never sets. So the "constant scanner finds nothing on a stock build" argument for a `no-asm` axis is withdrawn; a single-byte-order scanner sees exactly one of the two builds, and the signature data file therefore carries both orders (§9).
 
-If confirmed, `no-asm` versus default assembly matters more to a constant-based detector than `-O0` versus `-O2` does, and is arguably a better third axis than LTO. It is also a finding: constant-scanning crypto detection degrades on optimized builds for a reason commonly misattributed to optimization itself.
+**What `no-asm` still changes:** every FID function body, and every CRYPTOGAMS banner. Q4 (11 Sept log §1) then showed that FID cross-optimization survival is asm-only — 178 / 7.4 % in-scope for -O2 FIDB vs -O0 binary, all perlasm, C survival 0 %. A `no-asm` binary at -O0 therefore gives FID nothing to match against an -O2 FIDB, while constant-signature rules (own detector, findcrypt-yara, kionactf) look for tables present in C and assembly alike and should keep firing.
 
-Adding it doubles the library builds (4 → 8) and the corpus. Decide before the freeze; it cannot be added after.
+**Decision 9 (14 Sept log §4): in, as a subset probe.** One build (`3.5.8-O0-noasm`), ≤5 programs (AES and RSA fixtures first), static link only, program and library at -O0, `asm=false`; rows carried outside the 240 count and outside the held-out split (§5, §6); one analysis row placed with Table 4 or as Table 4a (§7). Not an `asm` column over 240 rows — that version would double the corpus for a FID column the Q4 numbers already predict. Why -O0: against the -O2 FIDB, a `no-asm` -O2 probe would match its own C functions trivially. Expected result, recorded before the run: FID no cross-opt matches; constant rules unchanged. Caveat for the per-level-FIDB design (Window 6): an asm -O0 FIDB would match most of the probe's C functions, so the probe's FID result is a claim about the unknown-build FIDB only; the row states which FIDB it was scored against.
 
 ---
 
@@ -168,24 +170,24 @@ That case is out of scope here for two reasons. The target population — termin
 
 **Future work paragraph.** PQC detection in stripped static binaries is genuinely unpublished and looks tractable — ML-KEM carries NTT zeta tables and the modulus 3329, ML-DSA constants around q=8380417, exactly the kind of magic numbers that survive `-O2` and `strip`. Worth one paragraph in the paper, not two programs in the corpus.
 
-### 4.2 Table 6 — Primitive availability (resolve at step 4B, gates the generator)
+### 4.2 Table 6 — Primitive availability (resolved: 3.5 column 5 Sept, 3.3.1 column 15 Sept)
 
 Not a results table, but it must be settled before the generator loop is written.
 
 | Primitive | OpenSSL 3.5 | OpenSSL 3.3.1 | Notes |
 |---|---|---|---|
-| RSA | ✓ | | keymgmt + RSA-SHA2-* signatures fetched from static libcrypto (Q3, T) |
-| ECDSA / ECDH (P-256) | ✓ | | keymgmt fetched; `EVP_PKEY_CTX_set_group_name("P-256")` accepted (Q3, T) |
-| DH (finite field) | ✓ | | keymgmt fetched; `EVP_PKEY_CTX_set_group_name("ffdhe2048")` accepted (Q3, T) |
-| AES-128 / AES-256 | ✓ | | AES-128-CBC, AES-256-GCM fetched, default provider (Q1/Q2, T) |
-| SHA-256 / SHA-512 | ✓ | | SHA2-256, SHA2-512 fetched, default provider (Q3, T) |
-| DES | ⚠ | | legacy provider only. Configure `no-module enable-legacy`; program must `OSSL_PROVIDER_load` **both** `default` and `legacy` (explicit load of any provider suppresses default auto-load — Q2, T) |
-| TDEA | ✓ | | **default** provider in 3.5 (3-key DES-EDE3-CBC and 2-key DES-EDE-CBC), no legacy needed — Q2, T; cheaper than the 26 Aug log assumed |
+| RSA | ✓ | ✓ (T) | keymgmt + RSA-SHA2-* signatures fetched from static libcrypto (Q3, T) |
+| ECDSA / ECDH (P-256) | ✓ | ✓ group OK (T) | keymgmt fetched; `EVP_PKEY_CTX_set_group_name("P-256")` accepted (Q3, T) |
+| DH (finite field) | ✓ | ✓ group OK (T) | keymgmt fetched; `EVP_PKEY_CTX_set_group_name("ffdhe2048")` accepted (Q3, T) |
+| AES-128 / AES-256 | ✓ | ✓ default provider (T) | AES-128-CBC, AES-256-GCM fetched, default provider (Q1/Q2, T) |
+| SHA-256 / SHA-512 | ✓ | ✓ default provider (T) | SHA2-256, SHA2-512 fetched, default provider (Q3, T) |
+| DES | ⚠ | ⚠ same flag (T) | legacy provider only. Configure `no-module enable-legacy`; program must `OSSL_PROVIDER_load` **both** `default` and `legacy` (explicit load of any provider suppresses default auto-load — Q2, T) |
+| TDEA | ✓ | ✓ default provider, both keying options (T) | **default** provider in 3.5 (3-key DES-EDE3-CBC and 2-key DES-EDE-CBC), no legacy needed — Q2, T; cheaper than the 26 Aug log assumed |
 
 Legend: ✓ available · ✗ not available · ⚠ behind a non-default build flag (record the flag).
-*3.5 column resolved 5 Sept 2026 (step 4B Q2/Q3): `step4b/results/q1q2/q2_fetch_matrix.txt`, `step4b/results/q3/q3_fetch_matrix.txt`, `step4b/results/q3/q3_cli_list.txt`. 3.3.1 column: fill on the Window 2 held-out build night.*
+*3.5 column resolved 5 Sept 2026 (step 4B Q2/Q3): `step4b/results/q1q2/q2_fetch_matrix.txt`, `step4b/results/q3/q3_fetch_matrix.txt`, `step4b/results/q3/q3_cli_list.txt`. 3.3.1 column resolved 15 Sept 2026 against the frozen `corpus/lib/openssl-3.3.1-O2/libcrypto.a` (sha256 `56b241ee…`): `step4b/results/t6_331/prov_331_default.txt`, `prov_331_legacy_first.txt`, `aes_331.txt`, `aes_331.map`, `t6_331_hashes.txt`. Identical to the 3.5 column in every cell.*
 
-Apply a **one-evening rule** per stubborn cell. If DES fights back, mark it ✗ and cut the program; the payment motivation stands on AES and RSA regardless.
+The one-evening rule per stubborn cell was not needed: no cell fought back in either version. DES stays in the corpus under the ⚠ flag; `des_ecb` loads `default` and `legacy` explicitly (Window 3 box).
 
 ---
 
@@ -198,6 +200,8 @@ Apply a **one-evening rule** per stubborn cell. If DES fights back, mark it ✗ 
 | **Total** | | | **240** |
 
 Roughly **120 static / 120 dynamic**, 19 positive pairs per configuration. Both versions now run the same 15 programs, so the corpus is uniform.
+
+The `no-asm` probe binaries (§3.3, ≤5) are **not** in the 240. They carry a `probe` flag in the manifest (or sit in a separate manifest — Window 3 decides which), are excluded from every table above except the Table 4 probe row, and are excluded from the held-out split.
 
 **Report every cell as `n/d`, not a bare percentage.** With denominators around 19–21, one miss moves a cell five points.
 
@@ -228,7 +232,7 @@ Version, not library, is the axis most likely to be overfit in this project: Fun
 
 3.3.1 held-out coverage: **C1, C5, C7, C8** — two dynamic unstripped cells for QED comparability, plus static unstripped and stripped at `-O2` for the transfer test.
 
-Build the held-out corpus at the same time as the rest; simply do not look at its detection results until the detector is frozen. Record the freeze date in the repo.
+Build the held-out corpus at the same time as the rest; simply do not look at its detection results until the detector is frozen. Record the freeze date in the repo. The `no-asm` probe rows are development-split only and never enter the held-out set; **no FIDB is ever built from 3.3.1.**
 
 ---
 
@@ -332,6 +336,8 @@ Repeat collapsed by configuration class (dynamic-unstripped / static-stripped / 
 
 The Function ID row for RSA is the one to watch: RSA has no constants, so if FID does not carry that row, nothing will.
 
+**Probe row (decision 9, §3.3).** The `no-asm` subset is reported as one additional row here, or as Table 4a — generated by the analysis script from the same two JSONL files, never hand-edited — showing the FID / constant-rule contrast: FID no cross-opt matches, constant rules unchanged. The row states which FIDB it was scored against (unknown-build or per-level; Window 6 design box). It replaces what would otherwise be a footnote reading "FID rows are asm-only".
+
 ### Table 5 — Parameter recovery (best-effort)
 
 Scored **only over pairs already TP in Table 1**. Cell = accuracy as `n/d`.
@@ -386,6 +392,7 @@ The QED phase-3 row doubles as documented evidence for the 10 GB RAM decision, w
 | Linked-but-unreachable annotation | Table 3b |
 | Composite program | Tables 1, 2 |
 | Runtime / RSS | Table 8 |
+| `no-asm` (probe subset only, not an axis) | Table 4 probe row |
 
 **Cut by this check:**
 
@@ -396,7 +403,7 @@ The QED phase-3 row doubles as documented evidence for the 10 GB RAM decision, w
 - **Migration status accuracy** — deterministic lookup (§2.5).
 - **Stock Ghidra FID as a baseline column** — objection handled in prose.
 
-**Pending, decide before freeze:** the `no-asm` axis (§3.3). It would double the library builds and the corpus, and it currently maps to Tables 1, 2, and 4 — so unlike the cuts above, it *does* have cells waiting for it. That makes it the one live scope question.
+**Resolved 14 Sept (was: the one live scope question).** The `no-asm` *axis* is cut — it would have doubled the corpus for a FID column the Q4 numbers already predict — but the `no-asm` *probe* keeps the one cell that was waiting for it, the Table 4 row (§3.3). Tables 1 and 2 gain no `asm` dimension.
 
 ---
 
@@ -407,11 +414,13 @@ The QED phase-3 row doubles as documented evidence for the 10 GB RAM decision, w
   "binary_id": "openssl35_rsa_sign_pss_O2_static_stripped",
   "target": "openssl",
   "library_version": "3.5.8",
-  "library_build_id": "openssl-3.5.8-O2-asm",
+  "library_build_id": "3.5.8-O2",
   "program": "rsa_sign_pss",
-  "opt": "O2",
+  "prog_opt": "O2",
+  "lib_opt": "O2",
   "lto": false,
   "asm": true,
+  "probe": false,
   "linkage": "static",
   "stripped": true,
   "split": "dev",
@@ -449,7 +458,10 @@ Notes:
 
 - **The harness records claims, never verdicts.** Do not write `"correct": true`. Scoring rules will change — the incidental-vs-FP question and the ECC aliasing rule are both live — and if correctness is baked into the results file, changing a rule means a 12-hour rerun instead of a one-line edit.
 - `role: "internal"` marks hash usage pulled in by a padding scheme (§2.1) rather than called directly. Keep it in truth; the distinction may be worth reporting.
-- `asm` is present now even though the axis is undecided, so adding it later does not require a manifest migration.
+- `library_build_id` is the `build_openssl.sh` id, so a row resolves to one provenance block in `corpus/lib-provenance.txt`.
+- `prog_opt` and `lib_opt` are separate because they differ on the held-out rows: 3.3.1 C1 rows are program -O0 / library -O2, while 3.5 C1 rows are both -O0. The configuration label (C1–C12) is defined by `lib_opt`, `linkage` and `stripped`; `prog_opt` is recorded, not scored (§3.1).
+- `asm` is `false` only on probe rows; `probe: true` marks the `no-asm` subset (§3.3) and is the analysis script's exclusion key for every table except the Table 4 probe row. If Window 3 chooses a separate probe manifest instead, `probe` is dropped from this schema.
+- `image_base` (or a generator-side `-no-pie`) is decided in Window 3 before the first corpus binary; if the field is chosen it is added here in the same commit.
 - `functional_check` is the Quantum Readiness analogue of Project A's equivalence checker, and far simpler: does the program still sign and verify. Failures are excluded from the corpus, not scored as misses.
 - **Drive the generator from a per-target config file**, never a nested hardcoded loop. Keep constant signatures in a data file and banner regexes in a library profile. This is what makes a later mbedTLS slice a config-plus-corpus job rather than a refactor.
 
@@ -515,11 +527,23 @@ Quantum Readiness (formerly Quantum Readiness) selected · TDEA in scope · Bori
 | Programs | 13 | 15 | +15% |
 | Positive pairs / config | ~14 | 19 | +36% |
 | Ghidra time per full pass | ~22 h | ~11 h | −50% |
-| Library builds | 9 | 4 | −56% |
+| Library builds | 9 | 4 (5 from v5: the probe build) | −56% |
 
 Fewer binaries, **more evidence per binary**. The program count rose while the corpus shrank, because the cuts came from the expensive axis (libraries) and the additions went to the cheap one (programs).
 
+### 14–15 September — v5
+
+| Decision | Effect |
+|---|---|
+| **§3.3 premise inverted (T)** | Stock asm builds carry the AES tables; `no-asm` changes their byte order, not their presence (1 Sept log §4, §7). Signature file carries both orders and the inverse S-box. |
+| **Decision 9: `no-asm` is a subset probe, not an axis** | One build, ≤5 programs, static, -O0, `asm=false`; rows outside the 240 and the held-out split; one Table 4 row (14 Sept log §4). Library builds 4 → 5. |
+| **Table 6 complete** | 3.5 column 5 Sept (Q2/Q3), 3.3.1 column 15 Sept (`step4b/results/t6_331/`); identical. DES ⚠ in both; TDEA ✓ default in both. |
+| **§9 schema** | `opt` → `prog_opt` + `lib_opt`; `probe` added; `library_build_id` = `build_openssl.sh` id; `image_base` pending the Window 3 static-PIE decision. |
+| **One-evening rule retired** | No Table 6 cell needed it. |
+
 ### Open, decide before corpus freeze
+
+*(v5: items 1, 3 and 5 closed — decision 9 on 14 Sept, Table 6 on 15 Sept, proposal submitted 1 Sept with the pinned claim sentence. Items 2 and 4 remain; they are Window 4 boxes in the timetable.)*
 
 1. **`no-asm` axis** (§3.3) — the one live scope question. Would double library builds and corpus. Check at step 4B.
 2. **findcrypt coverage**: keep C3/C4/C7/C8 or swap to C7/C8/C11/C12.
