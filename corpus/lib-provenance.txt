@@ -23,8 +23,7 @@ toolchain       :
   GNU ar (GNU Binutils for Debian) 2.46
   GNU strip (GNU Binutils for Debian) 2.46
   ldd (Debian GLIBC 2.42-16) 2.42
-perl v
-perl v5.40.1
+  perl v5.40.1
 dpkg            : binutils=2.46-3 gcc=4:15.2.0-5 gcc-15=15.2.0-17 libc6=2.42-16 libc6-dev=2.42-16 
 apt_holds       : binutils clang gcc openjdk-21-jdk 
 wall_seconds    : 80
