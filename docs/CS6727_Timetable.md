@@ -1,6 +1,6 @@
 # CS 6727 Quantum Readiness — Project Timetable
 
-**As of Tuesday 1 September 2026; updated Friday 4 September 2026** (reading criteria integrated from `CS6727_Reading_List.md`; see the 4 Sept progress log); **updated Wednesday 9 September 2026** (Window 1 closed 6 Sept with four criteria carried into Window 2; QED install closed 8 Sept — see the 8–9 Sept progress log §9); **updated Friday 11 September 2026** (Q4 closed; `apt-mark showhold` box ticked — see the 11 Sept progress log §6); **updated Friday 11 September 2026, second edit** (open-items register retired; every surviving item is now an exit criterion in its window or a standing rule in footnote 6; item numbers and course-deadline references removed — see the 11 Sept progress log). Compiled from the 27 Aug tables doc (v4), the 4B prep doc, and the progress logs from 29 Aug onward; **updated Saturday 12 September 2026 second edit** (Window 2 build box split; Window 6 LTO-FIDB note; Window 8 QED-install box — see the 12 Sept progress log §§5–6). Dates in **bold** are hard; others are targets.
+**As of Tuesday 1 September 2026; updated Friday 4 September 2026** (reading criteria integrated from `CS6727_Reading_List.md`; see the 4 Sept progress log); **updated Wednesday 9 September 2026** (Window 1 closed 6 Sept with four criteria carried into Window 2; QED install closed 8 Sept — see the 8–9 Sept progress log §9); **updated Friday 11 September 2026** (Q4 closed; `apt-mark showhold` box ticked — see the 11 Sept progress log §6); **updated Friday 11 September 2026, second edit** (open-items register retired; every surviving item is now an exit criterion in its window or a standing rule in footnote 6; item numbers and course-deadline references removed — see the 11 Sept progress log). Compiled from the 27 Aug tables doc (v4), the 4B prep doc, and the progress logs from 29 Aug onward; **updated Saturday 12 September 2026 second edit** (Window 2 build box split; Window 6 LTO-FIDB note; Window 8 QED-install box — see the 12 Sept progress log §§5–6); **updated Monday 14 September 2026** (five frozen builds committed; Window 2 build boxes ticked; decision 9 taken early — `no-asm` subset probe in; probe boxes added in Windows 3, 5, 6, 7 and 8; hold-state correction; footnote 6(f) — see the 14 Sept progress log §§6–7). Dates in **bold** are hard; others are targets.
 
 **Exit criteria (MOPs).** Each window closes when every box in its criteria list is checked. "MOP" is used in the systems-engineering sense — *measure of performance*: a binary, task-level completion test, verifiable by a third party from the repo, the log, or the filesystem without asking. (The results tables are the project's measures of *effectiveness*.) Reading criteria follow the same rule: a read closes when its extraction is recorded in the log or a committed notes file, not when the PDF is merely opened. Sequencing rules that constrain a window without being completable tasks appear as footnotes. Update checkboxes here as they close; the progress log records the evidence.
 
@@ -34,18 +34,19 @@ The four environment questions on throwaway probe builds.¹
 
 ## Window 2 — Frozen corpus library builds (Mon 7 – Sun 13 Sept)
 
-OpenSSL 3.5 at O0 / O2 / LTO + 3.3.1 at O2 via patched `setup.sh` (+ one no-asm build only if decision 9 keeps the subset probe).²
+OpenSSL 3.5 at O0 / O2 / LTO + 3.3.1 at O2 + the 3.5 `no-asm` -O0 subset probe (decision 9, taken 14 Sept), all via `corpus/build_openssl.sh`.²
 
 **Exit criteria:**
 - [x] Snapshot 4 exported; filename kali-04-qed.tar and size 10,634,158,080 bytes
 - [x] `setup.sh` environment-only and committed: `MAXMEM` sed removed, hold list matched to the 9 Sept holds (`binutils clang gcc gcc-15 libc6-dev openjdk-21-jdk`), shebang fixed; no library build in the file — *committed 12 Sept, `c50bc4f`*
-- [ ] `corpus/build_openssl.sh` committed and proven by one clean run: four configure lines (`no-module enable-legacy`; shared kept so each build yields `.a` and `.so`), sectioned configdata check (features read from their own sections, never a flat grep), `-O` flag last in CFLAGS, `ossl_legacy_provider_init` count ≥ 1, per-build provenance appended to `corpus/lib-provenance.txt` — *script committed 12 Sept, `c50bc4f`; closes on the first passing build*
+- [x] `corpus/build_openssl.sh` committed and proven by one clean run: configure lines (`no-module enable-legacy`; shared kept so each build yields `.a` and `.so`), sectioned configdata check (features read from their own sections, never a flat grep; `asm` asserted per id), `-O` flag last in CFLAGS, `ossl_legacy_provider_init` count ≥ 1, per-build provenance appended to `corpus/lib-provenance.txt` — *first passing run `3.5.8-O2` 14 Sept; four fixes and the fifth id in `2ceea56` and `7fd9edb` (14 Sept log §2)*
 - [x] QED apt dependencies installed; last deliberate `apt` upgrade run; both dated in log — **before** any frozen build starts *(both 8 Sept, 8–9 Sept log §2.1; clock times filled in `versions.txt` 9 Sept)*
 - [ ] QED cryptolib description JSON located in the clone; filename, entry count, and sha256 recorded in `versions.txt` beside the QED commit and angr version
-- [ ] 4 (or 5) library builds complete; per-build pre-checks pass (CFLAGS `-O` flag last; enabled/disabled feature grep; `ossl_legacy_provider_init` count ≥ 1) and outputs pasted into provenance file
+- [x] 5 library builds complete; per-build pre-checks pass (CFLAGS `-O` flag last; sectioned feature check; `ossl_legacy_provider_init` count ≥ 1) and outputs in `corpus/lib-provenance.txt` — *14 Sept, `libcrypto.a` sha256 (full values in the provenance file): `3.5.8-O2` `02bcdd4eeb80878d…`, `3.5.8-O0` `b4ad71dcd5f6f6d2…`, `3.5.8-LTO` `94aa0e32ff485db0…`, `3.3.1-O2` `56b241eeefbbd184…`, `3.5.8-O0-noasm` `1f63ada9d421c366…`; blocks committed `2ceea56` (four) and `7fd9edb` (fifth)*
+- [x] `3.5.8-O0-noasm` id in `build_openssl.sh` (`no-asm` on the configure line; sectioned check asserts `disabled asm` for this id and `enabled asm` for the other four); block appended — *built 14 Sept, 1,013 archive members vs 1,045; `7fd9edb`*
 - [ ] Table 6's 3.3.1 column complete (both probe binaries rerun against the 3.3.1 build)
-- [x] `apt-mark showhold` lists `gcc binutils libc6-dev` (or the decision not to hold is recorded) — *held 9 Sept: `binutils clang gcc gcc-15 libc6-dev openjdk-21-jdk` (9 Sept log §3; box ticked 11 Sept)*
-- [ ] Post-build snapshot exported; filename and size in log
+- [x] `apt-mark showhold` lists `gcc binutils libc6-dev` (or the decision not to hold is recorded) — *the 11 Sept tick cited the intended list, not `showhold` output; the machine held only `binutils clang gcc openjdk-21-jdk` until 15 Sept UTC, when `gcc-15 libc6-dev` were held after `dpkg.log` showed no change to any of the five packages since their 26 Aug install. `showhold` now returns the six (14 Sept log §3, pasted output)*
+- [x] Post-build snapshot exported; filename and size in log — *`kali-05-libs.tar`, 11,739,299,840 bytes, 14 Sept 2026 22:47 local, repo at `0f4d6bd` (14 Sept log §5)*
 - [ ] **Read:** QED paper read in full; §VIII quote extracted verbatim and §IV–V P3-precondition confirmation (what P3 reads from a binary; what breaks without it) recorded in notes/log⁵
 - [ ] **Read:** QED-Lite (ePrint 2026/660) + ML-QED-Lite (ePrint 2026/1419) abstracts/intros/conclusions skimmed; lineage-direction confirmation recorded in log
 
@@ -56,6 +57,7 @@ The 15 corpus programs, config-driven, with manifest and annotations.
 **Exit criteria:**
 - [ ] Static-PIE decision recorded before the first corpus binary: generator passes `-no-pie`, **or** the manifest carries an `image_base` field; the `0x100000` rebase documented wherever `nm` addresses meet Ghidra addresses (Q1's link command yields `DYN`, 11 Sept log §1.2)
 - [ ] Manifest schema carries `prog_opt` and `lib_opt` as separate fields (3.3.1 rows are program -O0 / library -O2; 3.5 C1 rows are both -O0)
+- [ ] `no-asm` probe subset defined in the generator config: which programs (≤5 binaries, the AES and RSA fixtures first), static link only, `lib_opt` -O0 against `corpus/lib/openssl-3.5.8-O0-noasm`, `asm=false`; rows carried under a `probe` flag or a separate manifest so the 240-row count is untouched
 - [ ] 15/15 program sources committed, each with truth set in the config file
 - [ ] Signature data file committed: both AES byte orders, inverse S-box, SHA-2/DES/P-256 entries
 - [ ] DH probe binary checked (`strings`/hex) for the ffdhe2048 prime as static data; signature-file entry added, or the "no fixed DH constants" assumption confirmed in log
@@ -72,7 +74,7 @@ Decisions 9–11 on Kali evidence; optional probe; instructor answer.³
 
 **Exit criteria:**
 - [ ] findcrypt-yara and kionactf rules run against `aes_b1_stripped` and `aes_b2_stripped`; per-rule-set byte-order coverage recorded; kionactf README + rule files reviewed in the same sitting, FLIRT-critique note recorded (feeds FID-channel honesty in the report)
-- [ ] Decision 9 (`no-asm` subset probe in/out) recorded in log, citing the rule-set evidence above and the Q4 finding that FID cross-opt survival is asm-only (a `no-asm` build gets no FID signal at -O0)
+- [x] Decision 9 (`no-asm` subset probe in/out) recorded in log, citing the Q4 finding that FID cross-opt survival is asm-only (a `no-asm` build gets no FID signal at -O0) — *taken 14 Sept, ahead of the rule-set run: **in**, as a subset probe at -O0 (a handful of programs and one analysis row, not an `asm` column over 240 rows). The rule-set box above now confirms the probe's expected FID/constant-rule split rather than deciding it (14 Sept log §4)*
 - [ ] Decision 10 (findcrypt rows C3/C4/C7/C8 vs C11/C12 swap) recorded
 - [ ] Decision 11 (LibreSSL probe in/out) recorded
 - [ ] `-DOPENSSL_AES_CONST_TIME` probe build done **or** explicitly declined in log
@@ -85,7 +87,7 @@ The 240 binaries, hashed and frozen; held-out set sealed.
 
 **Exit criteria:**
 - [ ] 240/240 binaries built; 240/240 functional checks pass
-- [ ] `manifest.jsonl` has 240 rows; every static row has `linked_not_reachable` populated; schema fields (incl. `asm`, `prog_opt`, `lib_opt`, and `image_base` if chosen in Window 3) present
+- [ ] `manifest.jsonl` has 240 rows; every static row has `linked_not_reachable` populated; schema fields (incl. `asm`, `prog_opt`, `lib_opt`, and `image_base` if chosen in Window 3) present; `no-asm` probe rows excluded from the 240 count and from the held-out split
 - [ ] sha256 manifest of all 240 binaries committed
 - [ ] Held-out 3.3.1 directory sealed (access-restricted or equivalent don't-look mechanism recorded)
 - [ ] Freeze date recorded in the repo
@@ -96,12 +98,13 @@ The 240 binaries, hashed and frozen; held-out set sealed.
 Constants + Function ID + banners + reachability; resumable harness.⁴
 
 **Exit criteria:**
-- [ ] FID channel design recorded before the detector freeze: one FIDB (unknown-build case) / one FIDB per 3.5 optimization level (oracle case) / both reported as a pair per configuration; if a per optimization FIDB is chosen, the LTO FIDB cannot be built from ar x of the LTO archive (GIMPLE, no machine code) — it must come from an unstripped linked program; record the method.**no FIDB is ever built from the 3.3.1 held-out set**
+- [ ] FID channel design recorded before the detector freeze: one FIDB (unknown-build case) / one FIDB per 3.5 optimization level (oracle case) / both reported as a pair per configuration; if a per optimization FIDB is chosen, the LTO FIDB cannot be built from ar x of the LTO archive (GIMPLE, no machine code) — it must come from an unstripped linked program; record the method. In the per-level case an asm -O0 FIDB would match most of the `no-asm` probe's C functions (same source, same flags), so the probe's FID result is a claim about the unknown-build FIDB only; the probe row states which FIDB it was scored against. **No FIDB is ever built from the 3.3.1 held-out set.**
 - [ ] Corpus FIDB build procedure written down, including that `CreateMultipleLibraries`' first prompt (the results-file chooser) truncates whatever file it is pointed at — type the filename or cancel; never browse the FIDB directory
 - [ ] QED P3 mode for the Table 1 baseline recorded (normal / conservative / both, with the normal column derived from traced entries if both) and stored in harness metadata
 - [ ] Harness runs resumably over the ~20-binary dev subset with cached Ghidra projects; interrupted run resumes without rework
 - [ ] Harness distinguishes re-extract-signals-from-cached-projects from rerun-FID-analyzer-then-re-extract; both modes exercised once and their wall times logged
 - [ ] All four signal channels emit into `results.jsonl` with per-signal attribution (Table 4's input)
+- [ ] `no-asm` probe rows run through the same harness, all channels, no special path; expected result recorded before the run (FID: no cross-opt matches; constant rules: unchanged)
 - [ ] Reachability filter implemented over Ghidra's call graph; emits three values (reachable / not reachable / blocked at an indirect call), the third never collapsed into either of the others; indirect-call gap documented
 - [ ] PyGhidra heap set via `add_vmargs`
 - [ ] `grep -rn "DecompInterface\|decompile"` run over the frozen detector; result logged (backs the proposal's "disassemble" wording; a class-loading probe is not a hit)
@@ -119,7 +122,7 @@ One pass over the sealed set; baseline spot-checks; table generation.
 - [ ] QED runs complete per Table 1 coverage plan; every cell's outcome recorded as one of ran-and-found-nothing / crashed / not-attempted
 - [ ] findcrypt runs complete on its planned static rows
 - [ ] Analysis script derives `truth_any_qv` (boolean) from the manifest's per-program algorithm list for QED cells, and scores the own detector against the full list
-- [ ] Tables 1–5, 7, 8 generated by the analysis script from the two JSONL files — zero hand-edited cells
+- [ ] Tables 1–5, 7, 8 generated by the analysis script from the two JSONL files — zero hand-edited cells; the `no-asm` probe row generated the same way (with Table 4 or as 4a) and replaces the "FID rows are asm-only" footnote
 - [ ] Table 8 populated, including QED phase-3 RSS (the 10 GB budget evidence)
 
 ## Window 8 — Final report (November)
@@ -128,7 +131,7 @@ One pass over the sealed set; baseline spot-checks; table generation.
 - [ ] Clean-image rebuild re-analyzes hash-verified corpus files; hashes match the freeze manifest; result in log
 - [ ] QED install reproducible from the repo: Python 3.10 venv creation, angr pin and qed-requirements.txt scripted (in setup.sh or a sibling), verified on the clean-image rebuild
 - [ ] Related work includes Kestrel contrast, QED §VIII quote, rule-set gap (findcrypt/kionactf)
-- [ ] Evaluation chapter states why Tables 2 and 5 carry no QED column, and states once that held-out C1 rows are program -O0 / library -O2
+- [ ] Evaluation chapter states why Tables 2 and 5 carry no QED column, states once that held-out C1 rows are program -O0 / library -O2, and reports the `no-asm` probe row as the FID / constant-rule contrast
 - [ ] Future work names structure-based matching (normalized instruction sequences, CFG shape, constant anchoring) as the answer to byte-hash matching's failure across optimization levels, citing the Q4 numbers
 - [ ] "Development split" (180, OpenSSL 3.5) and "held-out split" (60, OpenSSL 3.3.1) defined at first use; "sealed" used as the mechanism verb only
 - [ ] One table-numbering scheme applied throughout (repo's 1–8 with 3a/3b, or the report body's 1–9); tables doc and report agree
@@ -146,6 +149,6 @@ One pass over the sealed set; baseline spot-checks; table generation.
 3. Nothing about the corpus changes after Window 5 closes; a late instructor "no" on scope means unfreezing — hence its placement here.
 4. Held-out results are not examined during Window 6 under any circumstances; `-O1`/`-O3` add-back only if ahead of schedule.
 5. Reading order within Windows 1–2: Kestrel before the proposal revision is submitted (its ref [11] claims ride on it); the QED full read before or alongside the frozen builds — the Window 1 QED *install* needs only working dependencies, not the completed read. Tier-3 items on the reading list (Lestringant, LFwC, Mosca edition check, policy documents) are consult-as-needed by design and are deliberately **not** exit criteria; the Mosca [4] edition check appears in Window 8 as reference housekeeping only.
-6. Standing rules. (a) The repo copy of every planning document (timetable, tables doc, logs, reading list) is the master; Windows-side copies are exports, synced from `\\wsl$` at each hand-off in both directions. (b) Scratch Ghidra projects and FIDBs live in `~/cs6727-scratch/` (`ghidra/`, `fid/`), never under the repo; `*.gpr`, `*.rep/`, `*.fidb` are ignored regardless. (c) Committed text uses `$HOME`, never a literal home path; `git grep --cached -n '/home/'` before every commit. (d) Quantum Insider is not cited. (e) A read closes on its recorded extraction, not on opening the PDF.
+6. Standing rules. (a) The repo copy of every planning document (timetable, tables doc, logs, reading list) is the master; Windows-side copies are exports, synced from `\\wsl$` at each hand-off in both directions. (b) Scratch Ghidra projects and FIDBs live in `~/cs6727-scratch/` (`ghidra/`, `fid/`), never under the repo; `*.gpr`, `*.rep/`, `*.fidb` are ignored regardless. (c) Committed text uses `$HOME`, never a literal home path; `git grep --cached -n '/home/'` before every commit. (d) Quantum Insider is not cited. (e) A read closes on its recorded extraction, not on opening the PDF. (f) A box whose text names a command's output closes on that output, pasted into the log — never on a file or log entry that would produce it (the 11 Sept `showhold` tick; 14 Sept log §3).
 
 **Slack:** the only named buffer is 26 Sept → 3 Oct. Windows 3–4 share two weeks with no buffer of their own; the mitigation is that every input they need already exists — reading criteria in those windows are skims (≤1 hr each), not evenings. Window 5 deliberately carries no reading. Most likely to slip harmlessly: the `-DOPENSSL_AES_CONST_TIME` probe, and any Tier-2 skim (a slipped skim moves to the next window; it never blocks a freeze). Must not slip: the scope-confirmation criterion in Window 4.
