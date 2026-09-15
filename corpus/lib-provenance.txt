@@ -1,0 +1,121 @@
+==================================================================
+build_id        : 3.5.8-O2
+date            : 2026-09-15 03:39:51 UTC
+tree            : $HOME/cs6727/corpus/lib/openssl-3.5.8-O2
+openssl         : 3.5.8
+tarball         : $HOME/cs6727/corpus/src/openssl-3.5.8.tar.gz
+tarball_sha256  : a8f84a39918ec6415ce765d9b429d313ba97b8143169c172e734b9514464f5b2
+tarball_check   : matches release sidecar openssl-3.5.8.tar.gz.sha256 (same host — corruption check, not independent)
+configure       : perl ./Configure linux-x86_64 no-module enable-legacy no-docs no-tests -O2
+CFLAGS          : CFLAGS=-Wall -O3 -O2
+features        : enabled shared asm legacy; disabled module docs tests (sectioned check passed)
+legacy_init     : nm libcrypto.a | grep -c ossl_legacy_provider_init -> 2
+lto             : n/a
+archive_members : 1045
+outputs         :
+  libcrypto.a          11762040 bytes  02bcdd4eeb80878d865a952197eac03c9d934b0b98b27754b8e99194952988f1
+  libssl.a              2009284 bytes  fd1284df81f99d5916a581fd19ebdae34df77d3814435c202a61ebbca485ca2d
+  libcrypto.so.3        6988728 bytes  642de014e3c8e713bf5e1036646b1d4df8022d515acc1e652a15d61e08a15217
+  libssl.so.3           1215848 bytes  96e19cacb3846bdc566b350badc6540dee3e41632c2615e56c81b115ff43817c
+toolchain       :
+  gcc (Debian 15.2.0-17) 15.2.0
+  GNU ld (GNU Binutils for Debian) 2.46
+  GNU ar (GNU Binutils for Debian) 2.46
+  GNU strip (GNU Binutils for Debian) 2.46
+  ldd (Debian GLIBC 2.42-16) 2.42
+perl v
+perl v5.40.1
+dpkg            : binutils=2.46-3 gcc=4:15.2.0-5 gcc-15=15.2.0-17 libc6=2.42-16 libc6-dev=2.42-16 
+apt_holds       : binutils clang gcc openjdk-21-jdk 
+wall_seconds    : 80
+
+==================================================================
+build_id        : 3.5.8-O0
+date            : 2026-09-15 04:04:25 UTC
+tree            : $HOME/cs6727/corpus/lib/openssl-3.5.8-O0
+openssl         : 3.5.8
+tarball         : $HOME/cs6727/corpus/src/openssl-3.5.8.tar.gz
+tarball_sha256  : a8f84a39918ec6415ce765d9b429d313ba97b8143169c172e734b9514464f5b2
+tarball_check   : matches release sidecar openssl-3.5.8.tar.gz.sha256 (same host — corruption check, not independent)
+configure       : perl ./Configure linux-x86_64 no-module enable-legacy no-docs no-tests -O0
+CFLAGS          : CFLAGS=-Wall -O3 -O0
+features        : enabled shared asm legacy; disabled module docs tests (sectioned check passed)
+legacy_init     : nm libcrypto.a | grep -c ossl_legacy_provider_init -> 2
+lto             : n/a
+archive_members : 1045
+outputs         :
+  libcrypto.a          12819992 bytes  b4ad71dcd5f6f6d2a8e5a1b01fdaf19c18d32b52c72fbc9dee6788dd948f0b11
+  libssl.a              2352836 bytes  a6ff6bea556fa56f14da3a649034a1aa6f0d84f00710c7df5fb4651741f4942b
+  libcrypto.so.3        8205848 bytes  1ce21de3d0d5d8730cbc56e81f1780122de61d4ee9a02d0534a8511ca647ad57
+  libssl.so.3           1626568 bytes  2c6fe2d042a07ca7a306262b8443ab1ec3a462a6a9942fe3c394efadea2120e8
+toolchain       :
+  gcc (Debian 15.2.0-17) 15.2.0
+  GNU ld (GNU Binutils for Debian) 2.46
+  GNU ar (GNU Binutils for Debian) 2.46
+  GNU strip (GNU Binutils for Debian) 2.46
+  ldd (Debian GLIBC 2.42-16) 2.42
+  perl v5.40.1
+dpkg            : binutils=2.46-3 gcc=4:15.2.0-5 gcc-15=15.2.0-17 libc6=2.42-16 libc6-dev=2.42-16 
+apt_holds       : binutils clang gcc gcc-15 libc6-dev openjdk-21-jdk 
+wall_seconds    : 57
+
+==================================================================
+build_id        : 3.5.8-LTO
+date            : 2026-09-15 04:18:19 UTC
+tree            : $HOME/cs6727/corpus/lib/openssl-3.5.8-LTO
+openssl         : 3.5.8
+tarball         : $HOME/cs6727/corpus/src/openssl-3.5.8.tar.gz
+tarball_sha256  : a8f84a39918ec6415ce765d9b429d313ba97b8143169c172e734b9514464f5b2
+tarball_check   : matches release sidecar openssl-3.5.8.tar.gz.sha256 (same host — corruption check, not independent)
+configure       : AR=gcc-ar RANLIB=gcc-ranlib perl ./Configure linux-x86_64 no-module enable-legacy no-docs no-tests -O2 -flto
+CFLAGS          : CFLAGS=-Wall -O3 -O2 -flto
+features        : enabled shared asm legacy; disabled module docs tests (sectioned check passed)
+legacy_init     : gcc-nm libcrypto.a | grep -c ossl_legacy_provider_init -> 2
+lto             : libcrypto-lib-cversion.o: 22 .gnu.lto_* sections; .so link line carries -flto
+archive_members : 1045
+outputs         :
+  libcrypto.a          30073896 bytes  94aa0e32ff485db03320744a002db9b427047a1c61ece2d2d684b9068a0bd236
+  libssl.a              6711428 bytes  1c30b2473a51ce691a5101b238e1ead35ccb26a05c25c62ded6b4b5c25405578
+  libcrypto.so.3        6905936 bytes  7660999ed7436a18a6f1a8f561cfa8f177bdaaf89554a266f5965a6203cbb164
+  libssl.so.3           1116128 bytes  3487887ee972d3acfa1a2c9acd6b2aac5e260d72784ae177424b12ec11476754
+toolchain       :
+  gcc (Debian 15.2.0-17) 15.2.0
+  GNU ld (GNU Binutils for Debian) 2.46
+  GNU ar (GNU Binutils for Debian) 2.46
+  GNU strip (GNU Binutils for Debian) 2.46
+  ldd (Debian GLIBC 2.42-16) 2.42
+  perl v5.40.1
+dpkg            : binutils=2.46-3 gcc=4:15.2.0-5 gcc-15=15.2.0-17 libc6=2.42-16 libc6-dev=2.42-16 
+apt_holds       : binutils clang gcc gcc-15 libc6-dev openjdk-21-jdk 
+wall_seconds    : 72
+
+==================================================================
+build_id        : 3.3.1-O2
+date            : 2026-09-15 04:19:43 UTC
+tree            : $HOME/cs6727/corpus/lib/openssl-3.3.1-O2
+openssl         : 3.3.1
+tarball         : $HOME/cs6727/corpus/src/openssl-3.3.1.tar.gz
+tarball_sha256  : 777cd596284c883375a2a7a11bf5d2786fc5413255efab20c50d6ffe6d020b7e
+tarball_check   : matches release sidecar openssl-3.3.1.tar.gz.sha256 (same host — corruption check, not independent)
+configure       : perl ./Configure linux-x86_64 no-module enable-legacy no-docs no-tests -O2
+CFLAGS          : CFLAGS=-Wall -O3 -O2
+features        : enabled shared asm legacy; disabled module docs tests (sectioned check passed)
+legacy_init     : nm libcrypto.a | grep -c ossl_legacy_provider_init -> 2
+lto             : n/a
+archive_members : 981
+outputs         :
+  libcrypto.a          10403336 bytes  56b241eeefbbd184c9d80d9ba4dc24f54e59073738995d3c26c7d3012dbe52cc
+  libssl.a              1911990 bytes  f6542e06efaf8e54c29dc726320bd2cc25dbb46010baa199f000b315d2b5a423
+  libcrypto.so.3        6131064 bytes  c5456667331b632d7562f56aeec63758cc2cfde81208e7c4785881a73adfa4ea
+  libssl.so.3           1161304 bytes  e471e29a15b165ab3a2a3de3d2ca8065058c9d1263ecf7cf0fad949531f7ba8e
+toolchain       :
+  gcc (Debian 15.2.0-17) 15.2.0
+  GNU ld (GNU Binutils for Debian) 2.46
+  GNU ar (GNU Binutils for Debian) 2.46
+  GNU strip (GNU Binutils for Debian) 2.46
+  ldd (Debian GLIBC 2.42-16) 2.42
+  perl v5.40.1
+dpkg            : binutils=2.46-3 gcc=4:15.2.0-5 gcc-15=15.2.0-17 libc6=2.42-16 libc6-dev=2.42-16 
+apt_holds       : binutils clang gcc gcc-15 libc6-dev openjdk-21-jdk 
+wall_seconds    : 81
+

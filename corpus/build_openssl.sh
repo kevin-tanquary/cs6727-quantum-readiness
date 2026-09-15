@@ -106,7 +106,7 @@ build() {
   [ "$last_o" = "$want_o" ] || die "CFLAGS last -O is '$last_o', wanted '$want_o': $cflags_line"
   if [ "$id" = "3.5.8-LTO" ]; then
     grep -q -- '-flto' <<<"$cflags_line" || die "-flto missing from CFLAGS: $cflags_line"
-    grep -q '^AR=gcc-ar' Makefile || die "Makefile AR is not gcc-ar"
+    grep -qE '^AR=(\$\(CROSS_COMPILE\))?gcc-ar$' Makefile || die "Makefile AR is not gcc-ar"
   fi
 
   # -- pre-check 2: features, sectioned --
@@ -133,11 +133,14 @@ build() {
   # -- LTO-specific: members really are LTO objects; the .so link saw -flto --
   local lto_note="n/a"
   if [ "$id" = "3.5.8-LTO" ]; then
-    local m; m=$(ar t libcrypto.a | head -1)
-    ar p libcrypto.a "$m" > /tmp/lto-probe.o
+    # Probe a C-compiled member: ~30 members are perlasm output (aes-x86_64.o
+    # etc.) and are machine code by construction, never GIMPLE.
+    local m=libcrypto-lib-cversion.o
+    ar p libcrypto.a "$m" > /tmp/lto-probe.o 2>/dev/null
+    [ -s /tmp/lto-probe.o ] || die "$m not found in libcrypto.a"
     local lto_secs; lto_secs=$(readelf -S /tmp/lto-probe.o | grep -c '\.gnu\.lto_' || true)
     [ "$lto_secs" -ge 1 ] || die "$m has no .gnu.lto_* sections — archive is not LTO"
-    grep -- 'libcrypto\.so\.3' "$LOGS/build-$id.make.log" | grep -q -- '-flto' \
+    grep -q -- '-flto' <<<"$(grep -- 'libcrypto\.so\.3' "$LOGS/build-$id.make.log")" \
       || die "libcrypto.so.3 link line does not carry -flto"
     lto_note="$m: $lto_secs .gnu.lto_* sections; .so link line carries -flto"
     rm -f /tmp/lto-probe.o
@@ -171,7 +174,7 @@ build() {
     echo "  $(ar --version | head -1)"
     echo "  $(strip --version | head -1)"
     echo "  $(ldd --version | head -1)"
-    echo "  $(perl -v | grep -m1 -o 'v[0-9.]*' | sed 's/^/perl /')"
+    echo "  $(perl -v | grep -m1 -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | sed 's/^/perl /')"
     echo "dpkg            : $(dpkg-query -W -f='${Package}=${Version} ' gcc gcc-15 binutils libc6 libc6-dev 2>/dev/null)"
     echo "apt_holds       : $(apt-mark showhold | tr '\n' ' ')"
     echo "wall_seconds    : $wall"
