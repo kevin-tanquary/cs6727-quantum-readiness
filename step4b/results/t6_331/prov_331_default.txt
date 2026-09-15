@@ -1,0 +1,19 @@
+library: OpenSSL 3.3.1 4 Jun 2024
+-- default provider only --
+AES-128-CBC    : FETCHED
+AES-256-GCM    : FETCHED
+DES-EDE3-CBC   : FETCHED
+DES-EDE-CBC    : FETCHED
+DES-ECB        : not available
+DES-CBC        : not available
+-- asymmetric test --
+RSA          : FETCHED
+EC           : FETCHED (group OK)
+DH           : FETCHED (group OK)
+-- digests --
+SHA2-256     : FETCHED
+SHA2-512     : FETCHED
+-- after OSSL_PROVIDER_load(NULL, "legacy") --
+legacy provider load: OK
+DES-ECB        : FETCHED
+DES-CBC        : FETCHED
