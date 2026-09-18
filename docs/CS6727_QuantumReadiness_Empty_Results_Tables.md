@@ -1,5 +1,7 @@
 # CS 6727 — Quantum Readiness: Empty Results Tables
 
+**Version 6 - 17 September 2026.** §4.1 future-work paragraph superseded by the Kestrel read (arXiv 2608.25122; 17 Sept log). No table, schema, or corpus change. Supersedes v5 only in §4.1; see §10.
+
 **Version 5 — 15 September 2026.** Decision 9 resolved (`no-asm` is a subset probe, not an axis); five library builds frozen; Table 6 complete in both columns; §9 schema aligned with the Window 3 manifest fields. Edits confined to §§3.1, 3.3, 4.2, 5, 6, 7 (Table 4 note), 8, 9, 10; see §10 v5 and the 1, 14 and 15 Sept progress logs. Supersedes v4.
 
 **Version 4 — 27 August 2026.** Project renamed **Quantum Readiness** (formerly Project B). Single crypto library; PQC detection out of scope. Supersedes v1–v3 (same date) throughout; see §10 for the decision log.
@@ -168,7 +170,7 @@ That case is out of scope here for two reasons. The target population — termin
 
 **Reporting consequence to handle honestly.** "No findings" is ambiguous between *already migrated* and *detector failed*. The CBOM must not imply the former. Report absence of findings alongside the detector's coverage claim, so a consumer can distinguish a clean binary from a binary the tool could not read.
 
-**Future work paragraph.** PQC detection in stripped static binaries is genuinely unpublished and looks tractable — ML-KEM carries NTT zeta tables and the modulus 3329, ML-DSA constants around q=8380417, exactly the kind of magic numbers that survive `-O2` and `strip`. Worth one paragraph in the paper, not two programs in the corpus.
+**Future work paragraph (revised 17 Sept; v4 text superceded by Kestrel read).** PQC detection in stripped static binaries is now published: Kestrel [11] identifies ML-KEM and ML-DSA from their NTT zeta tables (q = 3329, q = 8380417), which survive -O2, strip and static linking — the same regime this work targets from the quantum-vulnerable side. Kestrel is the complement, not a competitor: it confirms the presence of quantum safe algorithms ML-KEM and ML-DSA. The tool we are building confirms the presence of quantum vulnerable primitives. The report's future-work paragraph therefore changes from "PQC detection looks tractable" to "pairing recognition for hybrids" (the case in this section that neither tool addresses), and cites Kestrel as the reason the PQC half needs no work here. Still one paragraph in the paper, not two programs in the corpus.
 
 ### 4.2 Table 6 — Primitive availability (resolved: 3.5 column 5 Sept, 3.3.1 column 15 Sept)
 
@@ -484,7 +486,7 @@ Quantum Readiness (formerly Quantum Readiness) selected · TDEA in scope · Bori
 | Self-implemented crypto → future work | Cut |
 | Held-out = libraries, not programs | Later superseded |
 
-### 27 August — v2 (this revision)
+### 27 August — v2
 
 | Decision | Effect |
 |---|---|
@@ -540,6 +542,12 @@ Fewer binaries, **more evidence per binary**. The program count rose while the c
 | **Table 6 complete** | 3.5 column 5 Sept (Q2/Q3), 3.3.1 column 15 Sept (`step4b/results/t6_331/`); identical. DES ⚠ in both; TDEA ✓ default in both. |
 | **§9 schema** | `opt` → `prog_opt` + `lib_opt`; `probe` added; `library_build_id` = `build_openssl.sh` id; `image_base` pending the Window 3 static-PIE decision. |
 | **One-evening rule retired** | No Table 6 cell needed it. |
+
+### 17 September - v6
+
+| Decision | Effect |
+|---|---|
+| **§4.1 future work premise superceded** | "PQC detection in stripped static binaries is unpublished" was an assumption made on on 27 Aug which has been proven invalid; Kestrel (arXiv 2608.25122, Aug 2026, ref [11]) does it from NTT constant tables. §4.1 paragraph rewritten: Kestrel is the complement; the open future-work item becomes hybrid pairing recognition. No table, schema, or corpus change.
 
 ### Open, decide before corpus freeze
 
