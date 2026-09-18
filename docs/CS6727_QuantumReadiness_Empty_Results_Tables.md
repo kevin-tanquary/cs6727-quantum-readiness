@@ -1,5 +1,7 @@
 # CS 6727 — Quantum Readiness: Empty Results Tables
 
+**Version 7 - 18 September 2026.** Static-PIE decision taken: keep PIE; `image_base` added to the §9 manifest schema. `config` label added to §9 as an explicit generator-written field (held-out C1 cannot be derived from `lib_opt`). No table or corpus change. Supersedes v6 only in §9 and §10; see the 18 Sept progress log §1.
+
 **Version 6 - 17 September 2026.** §4.1 future-work paragraph superseded by the Kestrel read (arXiv 2608.25122; 17 Sept log). No table, schema, or corpus change. Supersedes v5 only in §4.1; see §10.
 
 **Version 5 — 15 September 2026.** Decision 9 resolved (`no-asm` is a subset probe, not an axis); five library builds frozen; Table 6 complete in both columns; §9 schema aligned with the Window 3 manifest fields. Edits confined to §§3.1, 3.3, 4.2, 5, 6, 7 (Table 4 note), 8, 9, 10; see §10 v5 and the 1, 14 and 15 Sept progress logs. Supersedes v4.
@@ -417,7 +419,9 @@ The QED phase-3 row doubles as documented evidence for the 10 GB RAM decision, w
   "target": "openssl",
   "library_version": "3.5.8",
   "library_build_id": "3.5.8-O2",
+  "image_base": "0x100000",
   "program": "rsa_sign_pss",
+  "config": "C8",
   "prog_opt": "O2",
   "lib_opt": "O2",
   "lto": false,
@@ -461,9 +465,10 @@ Notes:
 - **The harness records claims, never verdicts.** Do not write `"correct": true`. Scoring rules will change — the incidental-vs-FP question and the ECC aliasing rule are both live — and if correctness is baked into the results file, changing a rule means a 12-hour rerun instead of a one-line edit.
 - `role: "internal"` marks hash usage pulled in by a padding scheme (§2.1) rather than called directly. Keep it in truth; the distinction may be worth reporting.
 - `library_build_id` is the `build_openssl.sh` id, so a row resolves to one provenance block in `corpus/lib-provenance.txt`.
-- `prog_opt` and `lib_opt` are separate because they differ on the held-out rows: 3.3.1 C1 rows are program -O0 / library -O2, while 3.5 C1 rows are both -O0. The configuration label (C1–C12) is defined by `lib_opt`, `linkage` and `stripped`; `prog_opt` is recorded, not scored (§3.1).
+- `prog_opt` and `lib_opt` are separate because they differ on the held-out rows: 3.3.1 C1 rows are program -O0 / library -O2, while 3.5 C1 rows are both -O0. `lib_opt` comes from a lookup keyed on `library_build_id` (`3.5.8-O0-noasm` → `O0`, `3.5.8-LTO` → `LTO`), never from parsing the id string; `prog_opt` comes from the generator config row. `prog_opt` is recorded, not scored (§3.1).
+- The configuration label (`config`, C1–C12) is assigned by the generator config, never derived. On dev and probe rows it coincides with `lib_opt` + `linkage` + `stripped`; on the held-out C1 row it does not (`prog_opt: O0`, `lib_opt: O2`), because that row exists for QED comparability (Table 7) and there is no 3.3.1 `-O0` build. The writer asserts `prog_opt == lib_opt` on every row except held-out C1, and fails the run on any other divergence. (v7; the v5 sentence defining the label by `lib_opt`, `linkage` and `stripped` would have merged held-out C1 and C5 into one cell.)
 - `asm` is `false` only on probe rows; `probe: true` marks the `no-asm` subset (§3.3) and is the analysis script's exclusion key for every table except the Table 4 probe row. If Window 3 chooses a separate probe manifest instead, `probe` is dropped from this schema.
-- `image_base` (or a generator-side `-no-pie`) is decided in Window 3 before the first corpus binary; if the field is chosen it is added here in the same commit.
+- `image_base` is the address Ghidra loads the binary at. Link-time addresses from the linker map or `nm` convert by `ghidra = map + (image_base − elf_linked_base)`; a non-PIE binary is the shift-0 case, so one code path handles both ELF types. Decided 18 Sept (Window 3): keep PIE, `-no-pie` not used. The generator writes the value from one config constant — measured `0x100000` on `aes_331` (static, `DYN`, linked base `0x0`; `main` `0x6e020` in `nm`, `0x16e020` in Ghidra; 18 Sept log §1). The detector computes its own value from the ELF header and `program.getImageBase()` so unknown inputs need no manifest, and the harness asserts the two agree per row before analysing (Window 6 box).
 - `functional_check` is the Quantum Readiness analogue of Project A's equivalence checker, and far simpler: does the program still sign and verify. Failures are excluded from the corpus, not scored as misses.
 - **Drive the generator from a per-target config file**, never a nested hardcoded loop. Keep constant signatures in a data file and banner regexes in a library profile. This is what makes a later mbedTLS slice a config-plus-corpus job rather than a refactor.
 
@@ -548,6 +553,13 @@ Fewer binaries, **more evidence per binary**. The program count rose while the c
 | Decision | Effect |
 |---|---|
 | **§4.1 future work premise superceded** | "PQC detection in stripped static binaries is unpublished" was an assumption made on on 27 Aug which has been proven invalid; Kestrel (arXiv 2608.25122, Aug 2026, ref [11]) does it from NTT constant tables. §4.1 paragraph rewritten: Kestrel is the complement; the open future-work item becomes hybrid pairing recognition. No table, schema, or corpus change.
+
+### 18 September - v7
+
+| Decision | Effect |
+|---|---|
+| **Static-PIE: keep PIE, add `image_base`** | Measured on `aes_331` (static, `DYN`, linked base 0): Ghidra base `0x100000`, shift `0x100000` (18 Sept log §1). Field added to §9; detector computes the shift from the ELF header, so non-PIE inputs are the shift-0 case. `-no-pie` rejected: equal cost, less general. |
+| **`config` label written explicitly** | Held-out C1 and C5 share `lib_opt`, `linkage` and `stripped` and differ only in `prog_opt`, so the v5 rule deriving the label from those three fields could not tell them apart. §9 gains a `config` field set by the generator config; rule sentence rewritten. No table, schema-consumer, or corpus change beyond the two fields. |
 
 ### Open, decide before corpus freeze
 
