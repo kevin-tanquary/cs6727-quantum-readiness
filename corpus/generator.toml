@@ -1,0 +1,313 @@
+# corpus/generator.toml — CS 6727 Quantum Readiness corpus generator config
+#
+# Contract: tables doc v8 §9 ("drive the generator from a per-target config file, never a nested
+# hardcoded loop"). Decisions: 18 Sept 2026 progress log §11. Repo-relative paths throughout.
+#
+# The generator crosses `configs` × [[programs]] (240 binaries, probe = false) and adds the five
+# `probes` rows (probe = true), writing one manifest.jsonl line per binary. lib_opt, lto, asm and
+# library_version are never written here; they are looked up from [builds] by library_build_id.
+
+image_base = "0x100000"   # Ghidra 12.1 default base for DYN images; measured on aes_331 (18 Sept log §1)
+
+# TOML rule: every bare (top-level) key must come before the first [table] header, or it is filed
+# under that table. So image_base, roles, families, configs and probes live here, above [builds].
+
+# Truth vocabulary the writer validates against (rule 6). Only `internal` is scored differently
+# (tables doc §2.1); sign/agree feed Table 5's ECDSA-vs-ECDH row.
+roles    = ["sign", "encrypt", "keygen", "agree", "digest", "mac", "internal"]
+families = ["RSA", "ECC-P256", "DH", "AES", "SHA-2", "DES", "TDEA"]
+
+# ---------------------------------------------------------------------------------------------
+# Configurations. (split, config) is the row key: dev C1 and heldout C1 are distinct rows with the
+# same label — the case the manifest's explicit `config` field exists for (tables doc v7 §9).
+# Stripped rows are not separate links: the generator copies the unstripped twin named by strip_of
+# (same split) and runs strip on it. strip_of is explicit, never inferred; the writer asserts the
+# named twin matches on library_build_id, prog_opt and linkage.
+# ---------------------------------------------------------------------------------------------
+
+configs = [
+  # Development split — OpenSSL 3.5.8, 12 configurations. prog_opt == lib_opt on every row.
+  { config = "C1",  split = "dev", library_build_id = "3.5.8-O0",  prog_opt = "O0",  linkage = "dynamic", stripped = false },
+  { config = "C2",  split = "dev", library_build_id = "3.5.8-O0",  prog_opt = "O0",  linkage = "dynamic", stripped = true,  strip_of = "C1"  },
+  { config = "C3",  split = "dev", library_build_id = "3.5.8-O0",  prog_opt = "O0",  linkage = "static",  stripped = false },
+  { config = "C4",  split = "dev", library_build_id = "3.5.8-O0",  prog_opt = "O0",  linkage = "static",  stripped = true,  strip_of = "C3"  },
+  { config = "C5",  split = "dev", library_build_id = "3.5.8-O2",  prog_opt = "O2",  linkage = "dynamic", stripped = false },
+  { config = "C6",  split = "dev", library_build_id = "3.5.8-O2",  prog_opt = "O2",  linkage = "dynamic", stripped = true,  strip_of = "C5"  },
+  { config = "C7",  split = "dev", library_build_id = "3.5.8-O2",  prog_opt = "O2",  linkage = "static",  stripped = false },
+  { config = "C8",  split = "dev", library_build_id = "3.5.8-O2",  prog_opt = "O2",  linkage = "static",  stripped = true,  strip_of = "C7"  },
+  { config = "C9",  split = "dev", library_build_id = "3.5.8-LTO", prog_opt = "LTO", linkage = "dynamic", stripped = false },
+  { config = "C10", split = "dev", library_build_id = "3.5.8-LTO", prog_opt = "LTO", linkage = "dynamic", stripped = true,  strip_of = "C9"  },
+  { config = "C11", split = "dev", library_build_id = "3.5.8-LTO", prog_opt = "LTO", linkage = "static",  stripped = false },
+  { config = "C12", split = "dev", library_build_id = "3.5.8-LTO", prog_opt = "LTO", linkage = "static",  stripped = true,  strip_of = "C11" },
+
+  # Held-out split — OpenSSL 3.3.1, one build, four configurations (Table 7). Sealed until detector
+  # freeze. C1 is the labelled exception: program -O0 against the -O2 library, for QED comparability
+  # (no 3.3.1 -O0 build exists). The writer's prog_opt == lib_opt assertion is waived on this row only.
+  { config = "C1",  split = "heldout", library_build_id = "3.3.1-O2", prog_opt = "O0", linkage = "dynamic", stripped = false },
+  { config = "C5",  split = "heldout", library_build_id = "3.3.1-O2", prog_opt = "O2", linkage = "dynamic", stripped = false },
+  { config = "C7",  split = "heldout", library_build_id = "3.3.1-O2", prog_opt = "O2", linkage = "static",  stripped = false },
+  { config = "C8",  split = "heldout", library_build_id = "3.3.1-O2", prog_opt = "O2", linkage = "static",  stripped = true, strip_of = "C7" },
+]
+
+# ---------------------------------------------------------------------------------------------
+# no-asm subset probe (decision 9, 14 Sept; programs and symbol state 18 Sept — tables doc v8 §3.3).
+# Outside the 240 and outside the held-out split; one Table 4 row, paired against the dev-split C3
+# rows of these same five programs — the only field that differs from that twin is asm.
+# Pre-registered, per family: FID no cross-opt matches on RSA, AES, SHA-2 or TDEA; constant rules
+# fire on AES, SHA-2 and TDEA and are silent on RSA as on every build (RSA has no tables — not a
+# probe effect). Coin-flip slot: tdes_cbc over sha256_digest, to stay clear of des_ecb's
+# legacy-provider dependency. The generator writes probe = true for every row from this array.
+# ---------------------------------------------------------------------------------------------
+
+probes = [
+  { program = "aes128_cbc",   config = "C3", split = "dev", library_build_id = "3.5.8-O0-noasm", prog_opt = "O0", linkage = "static", stripped = false },
+  { program = "aes256_gcm",   config = "C3", split = "dev", library_build_id = "3.5.8-O0-noasm", prog_opt = "O0", linkage = "static", stripped = false },
+  { program = "rsa_keygen",   config = "C3", split = "dev", library_build_id = "3.5.8-O0-noasm", prog_opt = "O0", linkage = "static", stripped = false },
+  { program = "rsa_sign_pss", config = "C3", split = "dev", library_build_id = "3.5.8-O0-noasm", prog_opt = "O0", linkage = "static", stripped = false },
+  { program = "tdes_cbc",     config = "C3", split = "dev", library_build_id = "3.5.8-O0-noasm", prog_opt = "O0", linkage = "static", stripped = false },
+]
+
+# ---------------------------------------------------------------------------------------------
+# Frozen library builds — corpus/build_openssl.sh, 14 Sept 2026. Never rebuilt in place.
+# One entry per provenance block in corpus/lib-provenance.txt. The generator hashes
+# <path>/libcrypto.a before the first link and refuses to run on a mismatch.
+# ---------------------------------------------------------------------------------------------
+
+[builds."3.5.8-O0"]
+library_version  = "3.5.8"
+lib_opt          = "O0"
+lto              = false
+asm              = true
+path             = "corpus/lib/openssl-3.5.8-O0"
+libcrypto_sha256 = "b4ad71dcd5f6f6d2a8e5a1b01fdaf19c18d32b52c72fbc9dee6788dd948f0b11"
+
+[builds."3.5.8-O2"]
+library_version  = "3.5.8"
+lib_opt          = "O2"
+lto              = false
+asm              = true
+path             = "corpus/lib/openssl-3.5.8-O2"
+libcrypto_sha256 = "02bcdd4eeb80878d865a952197eac03c9d934b0b98b27754b8e99194952988f1"
+
+[builds."3.5.8-LTO"]
+# Built -O2 -flto with AR=gcc-ar; NO -ffat-lto-objects, so the archive holds slim GIMPLE objects.
+# Any static link against it must be `gcc -flto` (plugin) — see [prog_opt.LTO].
+# Provenance CFLAGS line reads "-Wall -O3 -O2 -flto": Configure's own -O3 precedes the requested
+# -O2 and last flag wins. Correct as built; do not "fix".
+library_version  = "3.5.8"
+lib_opt          = "LTO"
+lto              = true
+asm              = true
+path             = "corpus/lib/openssl-3.5.8-LTO"
+libcrypto_sha256 = "94aa0e32ff485db03320744a002db9b427047a1c61ece2d2d684b9068a0bd236"
+
+[builds."3.3.1-O2"]
+# Held-out build (Table 7). No FIDB is ever built from it. The only 3.3.1 build — held-out C1 rows
+# link -O0 programs against it (see the heldout rows in [[configs]]).
+library_version  = "3.3.1"
+lib_opt          = "O2"
+lto              = false
+asm              = true
+path             = "corpus/lib/openssl-3.3.1-O2"
+libcrypto_sha256 = "56b241eeefbbd184c9d80d9ba4dc24f54e59073738995d3c26c7d3012dbe52cc"
+
+[builds."3.5.8-O0-noasm"]
+# no-asm subset probe build (decision 9, 14 Sept). asm = false here is what makes probe rows probe rows.
+library_version  = "3.5.8"
+lib_opt          = "O0"
+lto              = false
+asm              = false
+path             = "corpus/lib/openssl-3.5.8-O0-noasm"
+libcrypto_sha256 = "1f63ada9d421c36612f40deca0dd4dd5e82089156d395a1400fc25b2c967a8b2"
+
+# ---------------------------------------------------------------------------------------------
+# Program-side flags, keyed on prog_opt. prog_opt is recorded in the manifest, not scored (§3.1).
+# ---------------------------------------------------------------------------------------------
+
+[prog_opt.O0]
+cflags  = ["-O0"]
+ldflags = []
+
+[prog_opt.O2]
+cflags  = ["-O2"]
+ldflags = []
+
+[prog_opt.LTO]
+# "LTO" means the program is compiled -O2 -flto (ruled 18 Sept, log §11.4): the only reading under
+# which prog_opt == lib_opt holds on C9–C12. -flto at link time is required by the slim archive.
+cflags  = ["-O2", "-flto"]
+ldflags = ["-flto"]
+
+[linkage.static]
+# The linker map feeds linked_not_reachable (§2.2). {out} is the output path without extension.
+# LTO maps show .lto_priv.N / .constprop.N renames — the map extraction matches symbols by prefix.
+ldflags = ["-static", "-Wl,-Map={out}.map"]
+libs    = ["libcrypto.a"]
+
+[linkage.dynamic]
+ldflags = []
+libs    = ["libcrypto.so.3"]
+
+[strip]
+# "Stripped" throughout the corpus: .symtab and debug gone, .dynsym KEPT — the precondition for the
+# C2/C6/C10 question in Table 1 (does QED degrade when .symtab goes but .dynsym stays).
+flags = ["--strip-all"]
+
+# ---------------------------------------------------------------------------------------------
+# Ground truth per program (tables doc §4; parameter values 18 Sept log §11.6/§11.8).
+# Truth is a SET keyed on family (§2); role and params annotate the pair. Only `internal` is scored
+# differently (§2.1); sign/agree feed Table 5's ECDSA-vs-ECDH row. The C sources are written TO
+# these rows; the functional check confirms each program does what its row says.
+# Per-family pair counts: SHA-2 6, RSA 3, ECC-P256 3, AES 3, DH 2, DES 1, TDEA 1 = 19.
+# ---------------------------------------------------------------------------------------------
+
+[[programs]]
+name      = "rsa_sign_pss"
+source    = "corpus/programs/rsa_sign_pss.c"
+providers = ["default"]
+truth = [
+  { family = "RSA",   role = "sign",     params = { modulus_bits = 2048 } },
+  { family = "SHA-2", role = "internal", params = { variant = "SHA-256" } },   # PSS MGF1 / digest
+]
+
+[[programs]]
+name      = "rsa_encrypt_oaep"
+source    = "corpus/programs/rsa_encrypt_oaep.c"
+providers = ["default"]
+truth = [
+  { family = "RSA",   role = "encrypt",  params = { modulus_bits = 3072 } },   # the one non-2048 RSA program (log §11.6)
+  { family = "SHA-2", role = "internal", params = { variant = "SHA-256" } },   # OAEP MGF1 / digest
+]
+
+[[programs]]
+name      = "rsa_keygen"
+source    = "corpus/programs/rsa_keygen.c"
+providers = ["default"]
+truth = [
+  { family = "RSA",   role = "keygen",   params = { modulus_bits = 2048 } },
+]
+
+[[programs]]
+name      = "ecdsa_sign"
+source    = "corpus/programs/ecdsa_sign.c"
+providers = ["default"]
+truth = [
+  { family = "ECC-P256", role = "sign",     params = { curve = "P-256" } },
+  { family = "SHA-2",    role = "internal", params = { variant = "SHA-256" } },
+]
+
+[[programs]]
+name      = "ecdh_agree"
+source    = "corpus/programs/ecdh_agree.c"
+providers = ["default"]
+truth = [
+  { family = "ECC-P256", role = "agree",    params = { curve = "P-256" } },
+]
+
+[[programs]]
+name      = "dh_agree"
+source    = "corpus/programs/dh_agree.c"
+providers = ["default"]
+truth = [
+  { family = "DH",    role = "agree",    params = { group = "ffdhe2048" } },   # Window 3 box: check for the ffdhe2048 prime as static data
+]
+
+[[programs]]
+name      = "dhparam_gen"
+source    = "corpus/programs/dhparam_gen.c"
+providers = ["default"]
+truth = [
+  { family = "DH",    role = "keygen",   params = { prime_bits = 2048 } },    # generates parameters at runtime; no named group
+]
+
+[[programs]]
+name      = "aes128_cbc"
+source    = "corpus/programs/aes128_cbc.c"
+providers = ["default"]
+truth = [
+  { family = "AES",   role = "encrypt",  params = { key_bits = 128, mode = "CBC" } },
+]
+
+[[programs]]
+name      = "aes256_gcm"
+source    = "corpus/programs/aes256_gcm.c"
+providers = ["default"]
+truth = [
+  { family = "AES",   role = "encrypt",  params = { key_bits = 256, mode = "GCM" } },
+]
+
+[[programs]]
+name      = "sha256_digest"
+source    = "corpus/programs/sha256_digest.c"
+providers = ["default"]
+truth = [
+  { family = "SHA-2", role = "digest",   params = { variant = "SHA-256" } },
+]
+
+[[programs]]
+name      = "hmac_sha512"
+source    = "corpus/programs/hmac_sha512.c"
+providers = ["default"]
+truth = [
+  { family = "SHA-2", role = "mac",      params = { variant = "SHA-512" } },
+]
+
+[[programs]]
+name      = "des_ecb"
+source    = "corpus/programs/des_ecb.c"
+providers = ["default", "legacy"]   # Table 6 ⚠: legacy provider; explicit load of any provider suppresses default auto-load (Q2, T)
+truth = [
+  { family = "DES",   role = "encrypt",  params = { mode = "ECB" } },
+]
+
+[[programs]]
+name      = "tdes_cbc"
+source    = "corpus/programs/tdes_cbc.c"
+providers = ["default"]             # default provider in 3.5 and 3.3.1 (Table 6)
+truth = [
+  { family = "TDEA",  role = "encrypt",  params = { keying_option = 3, mode = "CBC" } },   # single-valued Table 5 row (log §11.6)
+]
+
+[[programs]]
+name      = "composite_tls"
+source    = "corpus/programs/composite_tls.c"
+providers = ["default"]
+truth = [
+  { family = "ECC-P256", role = "agree",    params = { curve = "P-256" } },   # ECDHE; the cert signature is also ECC — excluded from Table 5's ECDSA/ECDH row
+  { family = "AES",      role = "encrypt",  params = { key_bits = 128, mode = "GCM" } },
+  { family = "SHA-2",    role = "internal", params = { variant = "SHA-256" } },
+]
+
+[[programs]]
+name      = "negative_nocrypto"
+source    = "corpus/programs/negative_nocrypto.c"
+providers = []
+truth     = []   # must be non-trivial: hash-like loop, lookup table, bit-twiddling — things that should tempt a constant scanner (§4)
+
+# ---------------------------------------------------------------------------------------------
+# Manifest writer rules (18 Sept log §11.7 item 2; decisions A–C ruled 18 Sept). The writer refuses
+# to write a row, or fails the run, when any of these does not hold:
+#   1. sha256(<path>/libcrypto.a) == [builds].libcrypto_sha256, before the first link
+#   2. prog_opt == lib_opt on every row except (heldout, C1)
+#   3. library_version, lib_opt, lto, asm on the row equal the [builds] lookup
+#   4. probe == (asm == false)
+#   5. strip_of names a row in the same split matching on library_build_id, prog_opt, linkage
+#   6. every truth role in `roles`; every truth family in `families`
+#   7. every binary_id unique across dev, heldout and probe rows
+#   8. functional_check == "pass" — a failing binary gets no manifest row (decision A); the file
+#      and its log stay on disk
+#   9. sha256 and size_bytes are computed by the writer from the file as written (decision B)
+#  10. image_base on every row equals the top-level constant (cross-check; the harness asserts the
+#      computed base per row in Window 6)
+#  11. end of a full run: count(probe == false) == 240 and count(probe == true) <= 5
+# ---------------------------------------------------------------------------------------------
+
+[writer]
+# Decision C. Separator is "__" because build ids contain "." and "-" and program names contain "_";
+# "__" is the one token none of the three parts uses, so the id splits back into its parts.
+# Distinguishes heldout C1 from C5 (config) and a probe binary from its dev C3 twin (library_build_id).
+# Primary key of results.jsonl and of the resumable harness — fixed before the first result exists.
+binary_id_format        = "{library_build_id}__{program}__{config}"
+require_functional_pass = true
+expected_probe_false    = 240
+expected_probe_true_max = 5
