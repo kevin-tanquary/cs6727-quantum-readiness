@@ -1,5 +1,7 @@
 # CS 6727 — Quantum Readiness: Empty Results Tables
 
+**Version 9 - 18 September 2026 (third edit).** Generator config table written and committed as `corpus/generator.toml` (Window 3). Two denominator corrections: §4 "Thin rows" and Table 2's `d` column read RSA 5 / ECC 4, which were the §4 *Pairs* column summed per family rather than a count of programs; correct values 3 / 3, and the doc's own 19-pair total only holds with those. Table 5: TDEA row marked single-valued (one program, 3-key); RSA row carries one 3072-bit program so that "always answer 2048" cannot score 100 %. §9: `binary_id` format fixed at `{library_build_id}__{program}__{config}`; `role` vocabulary fixed; ground-truth parameter values and `mode` recorded; the manifest writer's eleven rules listed; the config-file bullet names the file. No table cell, schema-consumer, or corpus change beyond the corrected denominators. Supersedes v8 only in §§4, 7 (Tables 2 and 5), 9 and 10; see the 18 Sept progress log §11.
+
 **Version 8 - 18 September 2026 (second edit).** `no-asm` probe subset settled (Window 3): five programs named (`aes128_cbc`, `aes256_gcm`, `rsa_keygen`, `rsa_sign_pss`, `tdes_cbc`), unstripped (`config: C3`), carried in `manifest.jsonl` under `probe: true` — no separate probe manifest; per-family pre-registered result recorded, including that constant rules are silent on RSA on every build; probe row read against the dev-split C3 rows of the same five programs. No table or corpus change. Supersedes v7 only in §§3.3, 5, 5.1, 7 (Table 4 note), 9 and 10; see the 18 Sept progress log §10.
 
 **Version 7 - 18 September 2026.** Static-PIE decision taken: keep PIE; `image_base` added to the §9 manifest schema. `config` label added to §9 as an explicit generator-written field (held-out C1 cannot be derived from `lib_opt`). No table or corpus change. Supersedes v6 only in §9 and §10; see the 18 Sept progress log §1.
@@ -168,7 +170,9 @@ Port OpenSSL's own example programs rather than writing against the API from scr
 
 `negative_nocrypto` must be non-trivial. A `hello world` cannot produce a false positive and therefore measures nothing. Give it a hash-like loop, a lookup table, and bit-twiddling — the things that *should* tempt a constant scanner.
 
-**Thin rows to watch.** Per-configuration denominators by family: SHA-2 = 6, RSA = 5, ECC = 4, AES = 3, DES-family = 2, DH = 2. DH is thinnest and also least important to the payment motivation; if its cells look unstable after first results, add a third DH program rather than reinterpreting the row. **Programs are the cheap axis** — adding one costs an hour and thickens every cell it touches. Configurations and libraries are the expensive axes.
+**Thin rows to watch.** Per-configuration denominators by family — the number of programs whose truth set contains the family, i.e. the number of rows above it appears in: SHA-2 = 6, RSA = 3, ECC = 3, AES = 3, DES-family = 2, DH = 2. *(v9 correction: v4–v8 read RSA = 5, ECC = 4, which is the Pairs column summed over each family's own rows — 2 + 2 + 1 and 2 + 1 + 1 — rather than a row count. The two methods agree wherever every row has Pairs = 1, which is why only RSA and ECC were off; the 19-pair total above only holds with 3 and 3. The analysis script derives `d` from the manifest and never types it, so no scoring was affected.)* At d = 3, one RSA miss moves that cell 33 points, not 20 — RSA is now at least as strong a candidate as DH for an extra program before freeze. DH is least important to the payment motivation; if its cells look unstable after first results, add a third DH program rather than reinterpreting the row. **Programs are the cheap axis** — adding one costs an hour and thickens every cell it touches. Configurations and libraries are the expensive axes.
+
+**Ground-truth parameters** (fixed 18 Sept, `corpus/generator.toml`; 18 Sept log §11.6): RSA 2048 on `rsa_sign_pss` and `rsa_keygen`, **3072** on `rsa_encrypt_oaep`; P-256 on every ECC entry; `dh_agree` uses the named group `ffdhe2048`, `dhparam_gen` generates a 2048-bit prime at runtime (no named group); AES-128-CBC, AES-256-GCM, AES-128-GCM in `composite_tls`; TDEA 3-key (DES-EDE3-CBC); SHA-256 wherever a padding scheme or signature pulls a hash in, SHA-256 for `sha256_digest`, SHA-512 for `hmac_sha512`. Rule: the most-deployed value everywhere, varied only where a Table 5 row would otherwise be single-valued. The C sources are written *to* these values; the functional check confirms each program does what its entry says; a change to a value after Window 5 is an unfreeze.
 
 ### 4.1 PQC detection — out of scope
 
@@ -293,12 +297,12 @@ Static rows: **spot-check, do not sweep.** Run QED on the static unstripped bina
 
 Where the real finding lives. The central hypothesis: table-based primitives (AES, SHA-2, DES) survive everything; RSA has no magic constants and falls off a cliff once symbols are gone.
 
-Denominators differ per row (§4) — show them.
+Denominators differ per row (§4) — show them. `d` is derived by the analysis script from the manifest (programs whose truth set contains the family); the values below are what the §4 program table gives and were corrected in v9 (RSA 5 → 3, ECC 4 → 3).
 
 | Family | d | C1 | C2 | C3 | C4 | C5 | C6 | C7 | C8 | C9 | C10 | C11 | C12 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| RSA | 5 | | | | | | | | | | | | |
-| ECC-P256 | 4 | | | | | | | | | | | | |
+| RSA | 3 | | | | | | | | | | | | |
+| ECC-P256 | 3 | | | | | | | | | | | | |
 | DH | 2 | | | | | | | | | | | | |
 | AES | 3 | | | | | | | | | | | | |
 | SHA-2 | 6 | | | | | | | | | | | | |
@@ -356,13 +360,15 @@ Scored **only over pairs already TP in Table 1**. Cell = accuracy as `n/d`.
 
 | Parameter | Dyn unstripped | Dyn stripped | Static unstripped | Static stripped |
 |---|---|---|---|---|
-| RSA modulus size | | | | |
+| RSA modulus size (2048 ×2, 3072 ×1) | | | | |
 | EC curve identity | | | | |
 | ECDSA vs ECDH disambiguation | | | | |
 | AES key length (128 vs 256) | | | | |
-| TDEA keying option (2 vs 3 key) | | | | |
+| TDEA keying option (2 vs 3 key) — *single-valued* | | | | |
 
 Collapsing the optimization axis is deliberate: parameter recovery should hinge on stripping and linkage, not optimization level. Expand if early data contradicts that.
+
+**Single-valued rows (v9).** A row whose programs all carry one value cannot tell parameter *recovery* from parameter *assumption*: a detector that always answers the one value scores 100 %. The RSA row carries one 3072-bit program (`rsa_encrypt_oaep`) for exactly this reason. The TDEA row has one program and is 3-key only; the analysis script marks it single-valued, and its cell is read as "did not contradict", not "recovered". The fix is a 2-key TDEA program, which is a 16th program and moves every 240-count assertion — deferred, same standing as the third DH program in §4. The ECDSA-vs-ECDH row scores from `role` (`sign` on `ecdsa_sign`, `agree` on `ecdh_agree`); `composite_tls` is excluded from that row because it uses ECC for both ECDHE and the certificate signature and truth is a set keyed on family. The EC curve row is single-valued by design (§2.4: one curve, so the family name already fixes it) and is reported the same way as TDEA.
 
 ### Table 7 — Held-out (OpenSSL 3.3.1)
 
@@ -423,7 +429,7 @@ The QED phase-3 row doubles as documented evidence for the 10 GB RAM decision, w
 
 ```json
 {
-  "binary_id": "openssl35_rsa_sign_pss_O2_static_stripped",
+  "binary_id": "3.5.8-O2__rsa_sign_pss__C8",
   "target": "openssl",
   "library_version": "3.5.8",
   "library_build_id": "3.5.8-O2",
@@ -455,7 +461,7 @@ Results contract:
 
 ```json
 {
-  "binary_id": "openssl35_rsa_sign_pss_O2_static_stripped",
+  "binary_id": "3.5.8-O2__rsa_sign_pss__C8",
   "tool": "ours",
   "tool_version": "git:abc1234",
   "detected": [
@@ -471,15 +477,16 @@ Results contract:
 Notes:
 
 - **The harness records claims, never verdicts.** Do not write `"correct": true`. Scoring rules will change — the incidental-vs-FP question and the ECC aliasing rule are both live — and if correctness is baked into the results file, changing a rule means a 12-hour rerun instead of a one-line edit.
-- `role: "internal"` marks hash usage pulled in by a padding scheme (§2.1) rather than called directly. Keep it in truth; the distinction may be worth reporting.
+- `role` is drawn from a fixed vocabulary — `sign`, `encrypt`, `keygen`, `agree`, `digest`, `mac`, `internal` — declared in `corpus/generator.toml` and validated by the writer (v9). `internal` marks hash usage pulled in by a padding scheme (§2.1) rather than called directly; keep it in truth, the distinction may be worth reporting. `sign` / `agree` on ECC entries are Table 5's ground truth for the ECDSA-vs-ECDH row. Neither the harness nor the detector reads `role`; only the analysis script does. `params` carries the values fixed in §4, plus `mode` on symmetric entries (CBC / GCM / ECB) — recorded because it is what the source does and a CBOM would want it, scored nowhere.
 - `library_build_id` is the `build_openssl.sh` id, so a row resolves to one provenance block in `corpus/lib-provenance.txt`.
 - `prog_opt` and `lib_opt` are separate because they differ on the held-out rows: 3.3.1 C1 rows are program -O0 / library -O2, while 3.5 C1 rows are both -O0. `lib_opt` comes from a lookup keyed on `library_build_id` (`3.5.8-O0-noasm` → `O0`, `3.5.8-LTO` → `LTO`), never from parsing the id string; `prog_opt` comes from the generator config row. `prog_opt` is recorded, not scored (§3.1).
 - The configuration label (`config`, C1–C12) is assigned by the generator config, never derived. On dev and probe rows it coincides with `lib_opt` + `linkage` + `stripped`; on the held-out C1 row it does not (`prog_opt: O0`, `lib_opt: O2`), because that row exists for QED comparability (Table 7) and there is no 3.3.1 `-O0` build. The writer asserts `prog_opt == lib_opt` on every row except held-out C1, and fails the run on any other divergence. (v7; the v5 sentence defining the label by `lib_opt`, `linkage` and `stripped` would have merged held-out C1 and C5 into one cell.)
 - `asm` is `false` only on probe rows; `probe: true` marks the `no-asm` subset (§3.3) and is the analysis script's exclusion key for every table except the Table 4 probe row. Probe rows live in this same `manifest.jsonl` (settled 18 Sept, Window 3; v8) — one exclusion mechanism, a field filter, the same way `split: heldout` excludes the held-out rows; a separate probe manifest was rejected because it would give the harness two inputs and move the flag into a filename. Guard: the generator asserts `count(probe == false) == 240` and `count(probe == true) <= 5` at the end of a full run; the analysis script asserts the same before Table 1. Probe rows are `split: dev`, `config: C3`, `library_build_id: 3.5.8-O0-noasm`.
-- `binary_id` is the primary key of `results.jsonl` and of the resumable harness (§5.1 rule 4), so it must be distinct for every binary in the manifest. Two pairs the example format above does not separate: held-out C1 vs C5 (same `lib_opt`, `linkage`, `stripped`; differ only in `prog_opt`), and a probe row vs its dev-split C3 twin (same `program`, `config`, `prog_opt`, `linkage`, `stripped`; differ only in `library_build_id` / `asm` / `probe`). `config` in the id resolves the first; the second needs `library_build_id` or a `noasm` token. A collision is silent — the harness either overwrites a result or, on resume, skips the second binary — so the convention is fixed, and asserted unique by the writer, before the first row is written. Convention decided when the manifest writer is written (Window 3); the example ids above are illustrative until then.
+- `binary_id` is the primary key of `results.jsonl` and of the resumable harness (§5.1 rule 4), so it must be distinct for every binary in the manifest. Two pairs the example format above does not separate: held-out C1 vs C5 (same `lib_opt`, `linkage`, `stripped`; differ only in `prog_opt`), and a probe row vs its dev-split C3 twin (same `program`, `config`, `prog_opt`, `linkage`, `stripped`; differ only in `library_build_id` / `asm` / `probe`). `config` in the id resolves the first; the second needs `library_build_id` or a `noasm` token. A collision is silent — the harness either overwrites a result or, on resume, skips the second binary — so the convention is fixed, and asserted unique by the writer, before the first row is written. **Format (v9, fixed 18 Sept): `{library_build_id}__{program}__{config}`**, e.g. `3.5.8-O2__rsa_sign_pss__C8`. The separator is `__` because build ids contain `.` and `-` and program names contain `_`, so a double underscore is the one token none of the three parts uses and the id splits back into its parts. `split` is not in the id because `library_build_id` implies it (`3.3.1-*` is held-out, nothing else is). Checked over the full config: 245 ids, 245 unique; held-out C1/C5 separate on the third part (`3.3.1-O2__rsa_sign_pss__C1` / `…__C5`), a probe and its C3 twin on the first (`3.5.8-O0__aes128_cbc__C3` / `3.5.8-O0-noasm__aes128_cbc__C3`).
 - `image_base` is the address Ghidra loads the binary at. Link-time addresses from the linker map or `nm` convert by `ghidra = map + (image_base − elf_linked_base)`; a non-PIE binary is the shift-0 case, so one code path handles both ELF types. Decided 18 Sept (Window 3): keep PIE, `-no-pie` not used. The generator writes the value from one config constant — measured `0x100000` on `aes_331` (static, `DYN`, linked base `0x0`; `main` `0x6e020` in `nm`, `0x16e020` in Ghidra; 18 Sept log §1). The detector computes its own value from the ELF header and `program.getImageBase()` so unknown inputs need no manifest, and the harness asserts the two agree per row before analysing (Window 6 box).
-- `functional_check` is the Quantum Readiness analogue of Project A's equivalence checker, and far simpler: does the program still sign and verify. Failures are excluded from the corpus, not scored as misses.
-- **Drive the generator from a per-target config file**, never a nested hardcoded loop. Keep constant signatures in a data file and banner regexes in a library profile. This is what makes a later mbedTLS slice a config-plus-corpus job rather than a refactor.
+- `functional_check` is the Quantum Readiness analogue of Project A's equivalence checker, and far simpler: does the program still sign and verify. Failures are excluded from the corpus, not scored as misses — and excluded *at write time* (v9): a binary that fails gets no manifest row at all, so the 240-count assertion doubles as a build-health check instead of counting a row marked `fail`. The failed binary and its build log stay on disk.
+- **Manifest writer rules (v9).** The writer refuses a row, or fails the run, when any of these does not hold: (1) `sha256(<build path>/libcrypto.a)` matches the config's recorded value, checked before the first link — the enforcement of "never rebuilt in place" (§3.1); (2) `prog_opt == lib_opt` on every row except held-out C1; (3) `library_version`, `lib_opt`, `lto`, `asm` equal the `library_build_id` lookup; (4) `probe == (asm == false)`; (5) a stripped row's `strip_of` names an unstripped row in the same split matching on `library_build_id`, `prog_opt`, `linkage` — stripped rows are `strip --strip-all` (`.symtab` and debug gone, `.dynsym` kept) on that twin, never a separate link; (6) every truth `role` and `family` in the declared vocabularies; (7) every `binary_id` unique; (8) `functional_check == "pass"`; (9) `sha256` and `size_bytes` computed by the writer from the file as written — one source for the freeze manifest; (10) `image_base` equals the config constant (cross-check; Window 6 does the real one); (11) end of run: `count(probe == false) == 240`, `count(probe == true) <= 5`. Rules 2–7 hold statically over the committed config (18 Sept log §11); 1, 3 and 8–11 need a build.
+- **Drive the generator from a per-target config file**, never a nested hardcoded loop. Keep constant signatures in a data file and banner regexes in a library profile. This is what makes a later mbedTLS slice a config-plus-corpus job rather than a refactor. *The file is `corpus/generator.toml` (v9; 18 Sept log §11): a `[builds]` lookup for the five frozen builds (source of every derived field), `prog_opt` / `linkage` / `strip` flag lookups, 16 config rows (12 dev, 4 held-out), 5 probe rows, 15 program entries with truth sets, and the writer's parameters. The LTO rows compile and link the program with `-flto` because the `3.5.8-LTO` archive holds slim GIMPLE objects (no `-ffat-lto-objects`) and cannot be linked without the gcc plugin.*
 
 ---
 
@@ -579,6 +586,19 @@ Fewer binaries, **more evidence per binary**. The program count rose while the c
 | **Probe rows in `manifest.jsonl` under `probe: true`** | No separate probe manifest. Same exclusion mechanism as `split: heldout`; the Window 6 "same harness, no special path" box already assumed one input. §5 and §9 reworded; the §9 "dropped if a separate manifest is chosen" clause removed. File holds 240 `probe: false` + 5 `probe: true`; generator and analysis script assert both counts. |
 | **Pre-registered probe result made per-family** | FID no cross-opt matches on any family; constant rules fire on AES, SHA-2, TDEA; silent on RSA *as on every build*. The RSA clause is stated so the cell cannot later be read as a probe-specific failure. Probe row paired with the dev-split C3 rows of the same five programs (§3.3, Table 4 note). |
 | **`binary_id` uniqueness constraint recorded** | The flag route puts a probe binary and its C3 twin in one file with identical `program` + `config`; the id must carry `library_build_id` (or a `noasm` token) as well as whatever separates held-out C1 from C5. Constraint in §9; format itself still decided when the writer is written (18 Sept log §2). |
+
+### 18 September - v9 (third edit)
+
+| Decision | Effect |
+|---|---|
+| **Generator config committed** | `corpus/generator.toml` (commit `10a124b`): TOML, stdlib `tomllib`; `[builds]` lookup with a `libcrypto.a` sha256 guard; `prog_opt` / `linkage` / `strip` lookups; 16 config rows with explicit `strip_of`; 5 probe rows; 15 program entries. Closes the Window 3 probe box. Writing it out is what surfaced the two corrections below. |
+| **§4 / Table 2 denominators corrected** | RSA 5 → 3, ECC 4 → 3. The v4 figures were the Pairs column summed per family, not a program count; the doc's own 19-pair total only holds with 3 and 3. No scoring impact — the analysis script derives `d` from the manifest — but the doc is what the tables are checked against. |
+| **Ground-truth parameters fixed** | Most-deployed value everywhere (2048, P-256, ffdhe2048, AES-128/256, 3-key TDEA, SHA-256), varied only where a Table 5 row would otherwise be single-valued: `rsa_encrypt_oaep` at 3072. `dhparam_gen` records `prime_bits`, not a group — it generates one. Sources are written *to* the config; a value change after freeze is an unfreeze. |
+| **Table 5 single-valued rows named** | TDEA (one program, 3-key) and EC curve (one curve by design) cannot distinguish recovery from assumption; the script marks them and their cells read as "did not contradict". A 2-key TDEA program is the fix, deferred on the same standing as the third DH program. ECDSA-vs-ECDH scores from `role`; `composite_tls` excluded from that row. |
+| **`role` vocabulary and `mode`** | `sign`, `encrypt`, `keygen`, `agree`, `digest`, `mac`, `internal`, validated by the writer. `mode` recorded on symmetric entries, scored nowhere. No harness or detector impact — neither reads truth. |
+| **`binary_id` format fixed** | `{library_build_id}__{program}__{config}`; `__` because the three parts use `.`, `-` and `_` between them. 245/245 unique over the committed config; both §10.5 collision pairs verified. Primary key of `results.jsonl`, fixed before the first result exists. |
+| **Writer rules 1–11 listed in §9** | Includes two new ones: a failing functional check yields no row (the 240 assertion then catches a failed build), and the writer hashes the file it wrote (one source for the freeze manifest). |
+| **Slim LTO archive** | `3.5.8-LTO` was built without `-ffat-lto-objects`; C11/C12 programs compile and link `-flto` (config `[prog_opt.LTO]`). Linker maps from those links carry `.lto_priv.N` / `.constprop.N` renames — the `linked_not_reachable` extraction matches by prefix (Window 3 annotation box). |
 
 ### Open, decide before corpus freeze
 
