@@ -139,14 +139,19 @@ cflags  = ["-O2", "-flto"]
 ldflags = ["-flto"]
 
 [linkage.static]
+# "Static" in this corpus = libcrypto.a linked into the image, libc dynamic — the step 4B shape
+# (aes_b1, aes_331), which yields a PIE DYN at linked base 0 and is what image_base = 0x100000
+# was measured on (18 Sept log §1). NOT -static: that forces a non-PIE ET_EXEC at 0x400000 and
+# breaks the single image_base constant (writer rule 10). Fully static, if ever wanted, is
+# -static-pie (stays DYN), and needs its own image_base measurement first.
 # The linker map feeds linked_not_reachable (§2.2). {out} is the output path without extension.
 # LTO maps show .lto_priv.N / .constprop.N renames — the map extraction matches symbols by prefix.
-ldflags = ["-static", "-Wl,-Map={out}.map"]
-libs    = ["libcrypto.a"]
+ldflags = ["-Wl,-Map={out}.map"]
+libs    = ["libcrypto.a", "-lpthread", "-ldl"]
 
 [linkage.dynamic]
 ldflags = []
-libs    = ["libcrypto.so.3"]
+libs    = ["libcrypto.so.3", "-lpthread", "-ldl"]
 
 [strip]
 # "Stripped" throughout the corpus: .symtab and debug gone, .dynsym KEPT — the precondition for the
