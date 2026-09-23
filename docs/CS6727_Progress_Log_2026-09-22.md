@@ -2,7 +2,7 @@
 
 Covers the chat of Mon 21 Sept 23:46 – Tue 22 Sept ~02:30 local, continuing from the 21 Sept log's resume line ("Continue Window 3: program sources — `aes128_cbc`"). Two measurements — `aes128_cbc` and `tdes_cbc` built and run against the frozen `3.5.8-O2` tree (T) — and one reversal of a 21 Sept ruling: the TDES-CBC known answer was computed in the sandbox and web-verified *before* the program ran, so its first run was a real KAT rather than a pin-from-output. No library builds, no apt activity. Both sources written by you; Claude reviewed drafts against the spec row and `des_ecb.c`. Prepared with Claude (Anthropic), claude.ai chat interface.
 
-> **Addendum 1 (22 Sept, 14:29–20:30 local) is appended at the end of this file. Its resume line supersedes the one below.** `<L>` below is `84c6d08` (Addendum 1 §5).
+> **Addendum 1 (22 Sept, 14:29–20:30 local) and Addendum 2 (22 Sept, 20:46–23:35 local) are appended at the end of this file, in that order. Addendum 2's resume line supersedes both earlier ones.** `<L>` below is `84c6d08` (Addendum 1 §5); `<A>` in Addendum 1 is `90d00f7` (Addendum 2 §6).
 
 **Provenance convention.** (T) = tested on the real WSL2 Kali environment. (V) = web-verified. **(sbx)** = executed in Claude's sandbox container. **(R)** = extracted from the cited paper's text. **[rec]** = Claude recommendation not yet ruled on. **[rec → accepted]** = Claude recommendation ruled on in the chat.
 
@@ -265,5 +265,204 @@ The second row is the counterpart to the `memcmp` error: with the tampering remo
 - `2699980` — `corpus: programs/CS6727_Program_Sources_Spec.md`
 - `6052d83` — `docs: CS6727_Timetable.md`
 - `<A>` — `docs: 22 Sept progress log, addendum 1` (this file)
+
+Before each: `git status --short` before and after staging; `git grep --cached -n -E '/home/[A-Za-z]'` — the two accepted lines only.
+
+---
+
+# Addendum 2 — 22 September 2026, 20:46–23:35 local (`sha256_digest` and `hmac_sha512` pass (T); sources 6/15; all six KAT programs done; `variant` ruled assert-then-literal)
+
+Covers the chat of Tue 22 Sept 20:46–~23:35 local, continuing from Addendum 1's resume line ("Continue Window 3: program sources — `sha256_digest`"). Two measurements: `sha256_digest` and `hmac_sha512` built and run against the frozen `3.5.8-O2` tree (T). Both vectors were computed (sbx) and web-verified (V) *before* the programs ran, so each first run was a real KAT. One spec ruling: `variant` cannot be read back from any OpenSSL object as the config's string and is now assert-then-literal, like `mode` (Addendum 2 §1). No library builds, no apt activity. You wrote both sources by hand; Claude walked the differences from `aes128_cbc.c` / `sha256_digest.c` before each, reviewed the drafts, and compiled and mutation-tested each in the sandbox. Prepared with Claude (Anthropic), claude.ai chat interface. Section references below are "Addendum 2 §n"; "Addendum 1 §n" and bare "§n" refer to the earlier parts of this file.
+
+**To resume in a new chat:** upload this log (`<B>`, with both addenda), the repo copies of `CS6727_Timetable.md` (`2179b9b`), `corpus/generator.toml` (`5a81c82`), `corpus/programs/CS6727_Program_Sources_Spec.md` (`e71b72f`) and `corpus/programs/hmac_sha512.c` (`8a3d4f1`, the most recent source — the first with an `OSSL_PARAM` array and a three-object `fail:` block). Then state **"Continue Window 3: program sources — `rsa_keygen`"** (Addendum 2 §7 item 1). The tables doc (v10, `814b5d1`) has not changed. Repo state at hand-off: **`<B>`** on top of `2179b9b` (timetable), `e71b72f` (spec), `8a3d4f1` (`hmac_sha512.c`), `9a62150` (`sha256_digest.c`) and `90d00f7` (this log with Addendum 1). `origin/master` is at `90d00f7` until the push (Addendum 2 §7 item 5).
+
+## Addendum 2 §1 — `variant` is assert-then-literal [rec → accepted]
+
+Found before `sha256_digest` was written. Spec `2699980` §1 item 2 listed `EVP_MD_get0_name` among the read-back functions. Probed (sbx, OpenSSL 3.0.13): on a fetched `SHA2-256`, `EVP_MD_get0_name` returns **`SHA2-256`** — the first entry of the algorithm's name list — not the config's `SHA-256`. A read-back would therefore print `variant=SHA2-256` and fail the writer's PASS-line comparison. `EVP_MD_is_a(md, "SHA-256")` returns 1 (as do `"SHA2-256"` and `"SHA256"`; `"SHA2-512"` returns 0), so the literal is printed behind that assert, exactly as `mode` is printed behind `EVP_CIPHER_get_mode`.
+
+For `hmac_sha512` the situation is one step worse (sbx): the HMAC context's gettable parameters are `size` and `block-size` only — `digest` is settable, not gettable — so nothing on the MAC context can assert the digest at all. The program therefore fetches `SHA2-512` as an `EVP_MD` itself, asserts `EVP_MD_is_a(md, "SHA-512")` and size 64 on that object, passes `EVP_MD_get0_name(md)` as `OSSL_MAC_PARAM_DIGEST` to `EVP_MAC_init`, and asserts `EVP_MAC_CTX_get_mac_size == 64` after init, which ties the context to the asserted digest. The alternative — no MD fetch, assert mac size 64 and block size 128 — was rejected: it does not distinguish SHA-512 from BLAKE2b-512.
+
+Spec `e71b72f` §1 item 2 and new §3.7 carry this (Addendum 2 §4). It settles the `variant=SHA-256` pairs in the `rsa_sign_pss`, `rsa_encrypt_oaep`, `ecdsa_sign` and `composite_tls` rows before they are written, and §3.7 adds a [rec] that the `ecdsa_sign` row's "normalise `prime256v1` to `P-256`" note is the same problem in a third form and should be assert-then-literal rather than string rewriting — rule before writing.
+
+## Addendum 2 §2 — `sha256_digest` (T) — fifth program source
+
+**Vector, before the run.** FIPS 180-4 "abc" example. (sbx) OpenSSL 3.0.13 `printf 'abc' | openssl dgst -sha256` and Python `hashlib.sha256`: `ba7816bf 8f01cfea 414140de 5dae2223 b00361a3 96177a9c b410ff61 f20015ad`. (V) NIST CSRC example-values `SHA256.pdf`, one-block message "abc": identical. The spec row's memory-sourced value matched; the program was written with the `kat[32]` compare from the start.
+
+**Source:** `corpus/programs/sha256_digest.c`, `9a62150`, 1,690 bytes, sha256 `0bf26ee6b3a444499daed05f869e757db07641a181f2f69902058ce9902813dd` — byte-identical to the draft reviewed and tested in the sandbox. Template: `aes128_cbc.c`. Structure:
+
+- File-scope `msg[3]` (`61 62 63`, a hex array, not `"abc"` — spec §3.5) and `kat[32]`. No key, no IV.
+- No provider calls. `EVP_MD_fetch(NULL, "SHA2-256", NULL)`; assert `EVP_MD_is_a(md, "SHA-256")` and `EVP_MD_get_size(md) == 32`. **No `EVP_CIPHER_CTX` / `EVP_MD_CTX`** — the spec row names `EVP_Digest`, the one-shot, which creates and frees its own context.
+- `EVP_Digest(msg, sizeof(msg), out, &outlen, md, NULL)`; `outlen` is **`unsigned int`** (the cipher programs' `int len` would be an incompatible pointer type — a hard error on GCC 14+).
+- **No round trip.** A digest is not invertible, so the KAT is the verification (spec §1 item 4, "where a KAT exists"). `outlen == sizeof(kat)` is checked before the `memcmp` so a short output cannot compare bytes `EVP_Digest` never wrote.
+- PASS line: `variant=SHA-256` literal behind the `is_a` assert (Addendum 2 §1). Five-header core.
+
+**Build and run** (Addendum 1 §2 line with the name changed; outputs under the ignored `test/sha256_digest/`):
+
+```
+$ sha256sum corpus/lib/openssl-3.5.8-O2/libcrypto.a
+02bcdd4eeb80878d865a952197eac03c9d934b0b98b27754b8e99194952988f1  corpus/lib/openssl-3.5.8-O2/libcrypto.a
+
+$ gcc -O2 -Wall -I corpus/lib/openssl-3.5.8-O2/include -Wl,-Map=test/sha256_digest/sha256_digest.map -o test/sha256_digest/sha256_digest corpus/programs/sha256_digest.c corpus/lib/openssl-3.5.8-O2/libcrypto.a -lpthread -ldl
+
+$ ./test/sha256_digest/sha256_digest; echo "exit=$?"
+sha256_digest PASS variant=SHA-256
+exit=0
+
+$ file test/sha256_digest/sha256_digest
+test/sha256_digest/sha256_digest: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, BuildID[sha1]=ec581299aa87be47e3a7a2c2b7d879274d09b58a, for GNU/Linux 3.2.0, not stripped
+
+$ ldd test/sha256_digest/sha256_digest | grep -i crypto; echo "grep_exit=$?"
+grep_exit=1
+
+$ nm test/sha256_digest/sha256_digest | grep -c ' T SHA256_'
+4
+
+$ sha256sum corpus/programs/sha256_digest.c
+0bf26ee6b3a444499daed05f869e757db07641a181f2f69902058ce9902813dd  corpus/programs/sha256_digest.c
+```
+
+The compiler printed nothing under `-Wall` (confirmed by you). The archive hash matches `[builds."3.5.8-O2"].libcrypto_sha256` in full (writer rule 1, by hand). `ldd`: no `libcrypto.so` loaded — the frozen archive ran. The 4 `SHA256_` text symbols are `SHA256_Init/Update/Final/Transform` from `crypto/sha/sha256.c`, the same four the sandbox's 3.0.13 exports; the asm block function `sha256_block_data_order` is lowercase and outside the grep. As before, the count confirms the archive linked in and says nothing about which implementation dispatched (Q1's attribution).
+
+**Known answer now (T):** `SHA-256("abc") = ba7816bf 8f01cfea 414140de 5dae2223 b00361a3 96177a9c b410ff61 f20015ad`.
+
+**Draft errors caught before the run: none.** The first draft compiled clean at -O0 and -O2 (sbx, GCC 13.3 / OpenSSL 3.0.13, `-Wall`), PASS, exit 0, empty stderr. This is the first of the six sources with no draft error.
+
+**Mutation check (sbx, -O2):**
+
+| Mutation | stderr | exit |
+|---|---|---|
+| `kat[0]` `ba` → `bb` | `sha256_digest: KAT mismatch` | 1 |
+| fetch `SHA2-512` | `sha256_digest: fetched digest is not SHA-256 / 32 bytes` | 1 |
+| fetch `SHA2-512/256` (32-byte output, wrong name) | `sha256_digest: fetched digest is not SHA-256 / 32 bytes` | 1 |
+
+The third row is the one that matters: `SHA2-512/256` also has a 32-byte output, so only the `is_a` half of the assert catches it — the literal on the PASS line really is backed by the name check, not by the size.
+
+## Addendum 2 §3 — `hmac_sha512` (T) — sixth program source
+
+**Vector, before the run.** RFC 4231 §4.2 test case 1: key `0x0b` × 20, data `Hi There` (8 bytes). (sbx) OpenSSL 3.0.13 `openssl dgst -sha512 -mac HMAC -macopt hexkey:0b…0b`, Python `hmac.new(b'\x0b'*20, b'Hi There', sha512)`, and an `EVP_MAC` C probe: all `87aa7cde a5ef619d 4ff0b424 1a1d6cb0 2379f4e2 ce4ec278 7ad0b305 45e17cde daa833b7 d6b8a702 038b274e aea3f4e4 be9d914e eb61f170 2e696c20 3a126854`. (V) RFC 4231 §4.2 test case 1, fetched from rfc-editor.org: identical (key `0b` × 20, data `4869205468657265`). The spec row's memory-sourced value matched.
+
+*Input slip, caught before the vector was pinned.* Your own first computation gave `02c2d956 69ad01c0 …`. A sandbox search over common input variants found the cause: the key had been passed as the 40-character ASCII string `"0b0b…0b"` rather than twenty bytes of value `0x0b` (`key:` vs `hexkey:`; `b'0b'*20` vs `b'\x0b'*20`), and the message was `Hi there` (lowercase t). Both corrected, every route agrees. Recorded because it is the case the sbx → V chain exists for: a wrong vector pinned from the program's own output would have passed.
+
+**Source:** `corpus/programs/hmac_sha512.c`, `8a3d4f1`, 3,011 bytes, sha256 `839c7632e6c3b39726bad5208dcccec2e24262acb0be74c859a6f9ad002bca86`. Template: `sha256_digest.c` (VERIFY / REPORT / `fail:` shape), with the context lifecycle from `aes128_cbc.c`. Structure:
+
+- File-scope `key[20]`, `data[8]` (`48 69 20 54 68 65 72 65` — byte 3 is `0x54`, capital T), `kat[64]`, all hex arrays.
+- Seven headers: the five-header core plus `<openssl/core_names.h>` (`OSSL_MAC_PARAM_DIGEST`) and `<openssl/params.h>` (`OSSL_PARAM_construct_*`). First source outside the five-header core.
+- No provider calls. `EVP_MD_fetch("SHA2-512")`; assert `EVP_MD_is_a(md, "SHA-512")` and size 64. `OSSL_PARAM params[2]` filled after the fetch (`construct_utf8_string(OSSL_MAC_PARAM_DIGEST, (char *)EVP_MD_get0_name(md), 0)`, `construct_end()`) — it cannot be an initialised declaration at the top of `main` because `md` does not exist yet there. `EVP_MAC_fetch("HMAC")`, `EVP_MAC_CTX_new`.
+- `EVP_MAC_init(ctx, key, 20, params)`; assert `EVP_MAC_CTX_get_mac_size(ctx) == 64` — **after** init, in OPERATE rather than MAKE, because before init the context has no digest and reports 0. `EVP_MAC_update`, `EVP_MAC_final(ctx, out, &outl, sizeof(out))`; `outl` is **`size_t`** (third length type in three programs: `int` for ciphers, `unsigned int` for `EVP_Digest`, `size_t` here).
+- No round trip; `outl == 64` then `memcmp`. PASS line `variant=SHA-512` literal behind the MD assert. `fail:` frees ctx, mac, md.
+
+**Build and run** (outputs under the ignored `test/hmac_sha512/`):
+
+```
+$ sha256sum corpus/lib/openssl-3.5.8-O2/libcrypto.a
+02bcdd4eeb80878d865a952197eac03c9d934b0b98b27754b8e99194952988f1  corpus/lib/openssl-3.5.8-O2/libcrypto.a
+
+$ gcc -O2 -Wall -I corpus/lib/openssl-3.5.8-O2/include -Wl,-Map=test/hmac_sha512/hmac_sha512.map -o test/hmac_sha512/hmac_sha512 corpus/programs/hmac_sha512.c corpus/lib/openssl-3.5.8-O2/libcrypto.a -lpthread -ldl
+
+$ ./test/hmac_sha512/hmac_sha512; echo "exit=$?"
+hmac_sha512 PASS variant=SHA-512
+exit=0
+
+$ file test/hmac_sha512/hmac_sha512
+test/hmac_sha512/hmac_sha512: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, BuildID[sha1]=46637ea9f506a8eb69acad5c0f2c8a6fbf63a4b4, for GNU/Linux 3.2.0, not stripped
+
+$ ldd test/hmac_sha512/hmac_sha512 | grep -i crypto; echo "grep_exit=$?"
+grep_exit=1
+
+$ nm test/hmac_sha512/hmac_sha512 | grep -c ' T SHA512_'
+4
+
+$ sha256sum corpus/programs/hmac_sha512.c
+839c7632e6c3b39726bad5208dcccec2e24262acb0be74c859a6f9ad002bca86  corpus/programs/hmac_sha512.c
+```
+
+The compiler printed nothing under `-Wall` (confirmed by you). Archive hash matches in full. `ldd` clean. The 4 `SHA512_` text symbols are `SHA512_Init/Update/Final/Transform` from `crypto/sha/sha512.c`, matching the sandbox's 3.0.13; `sha512_block_data_order` is outside the grep.
+
+**Known answer now (T):** `HMAC-SHA-512(0x0b × 20, "Hi There") = 87aa7cde … 3a126854` (full value above).
+
+**Draft errors caught before the run** (each confirmed by compiling in the sandbox, GCC 13.3 / OpenSSL 3.0.13, `-Wall`):
+
+- *Draft 1* (3,020 bytes):
+  - `params[1] = OSSL_PARAM_END;` — hard error (`expected expression before '{' token`). `OSSL_PARAM_END` expands to a brace initializer and is legal only in a declaration; the assignment form is `OSSL_PARAM_construct_end()`. **This error originated in the snippet Claude supplied**, not in your draft; you transcribed it as given. It would have stopped the Kali build too, so it is a caught-before-the-run item rather than a hazard.
+  - `"MAC size if not 64 bytes"` → `is` — typo in a stderr message.
+- *Reviewed copy* (3,032 bytes, sha256 `119f45ea…`): clean at -O0 and -O2, PASS, exit 0, empty stderr.
+- *Committed file* (3,011 bytes, `839c7632…`): differs from the reviewed copy in one comment line only (line 16, `(8 bytes; capital T)` removed). `diff` confirmed no code change; the mutation set below was re-run on the committed bytes.
+
+The key, data and KAT arrays were also checked mechanically: bytes extracted from the source by regex equal the Python-computed values.
+
+**Mutation check (sbx, -O2, on `839c7632…`):**
+
+| Mutation | stderr | exit |
+|---|---|---|
+| `kat[0]` `87` → `88` | `hmac_sha512: KAT mismatch` | 1 |
+| fetch `SHA2-384` | `hmac_sha512: fetched digest is not SHA-512 / 64 bytes` | 1 |
+| `key[0]` `0b` → `0c` | `hmac_sha512: KAT mismatch` | 1 |
+| `data[3]` `T` → `t` | `hmac_sha512: KAT mismatch` | 1 |
+| digest param dropped (`params[0] = construct_end()`) | OpenSSL error stack | 1 |
+| `SHA2-384` with the `is_a`/size assert bypassed | `hmac_sha512: MAC size is not 64 bytes` | 1 |
+
+Rows 3–4: key and message are both load-bearing (row 4 is the input slip above, now a guaranteed fail). Row 5: HMAC has no default digest, so the `OSSL_PARAM` is required, not decorative. Row 6: with the MD assert defeated, the `get_mac_size` check still catches the wrong digest (48 ≠ 64) — the two asserts back each other.
+
+**KAT status:** (T) for all six KAT programs — `des_ecb`, `aes128_cbc`, `tdes_cbc`, `aes256_gcm`, `sha256_digest`, `hmac_sha512`. No memory-sourced vector remains; the nine remaining programs have no KAT.
+
+## Addendum 2 §4 — Spec (commit `e71b72f`)
+
+Written by Claude, reviewed by you via `git diff --word-diff`; 13 changed lines, 77 → 80.
+
+- **Header status:** six programs (T); all KAT programs done; nine remaining have no KAT.
+- **§1 item 2:** `EVP_MD_get0_name` removed from the read-back examples; `variant` joins `mode` as assert-then-literal (`EVP_MD_is_a`), with the reason and a pointer to §3.7.
+- **`sha256_digest` row:** Operation cell names the asserts, the one-shot `EVP_Digest`, the length check and "no round trip"; KAT column carries the sbx → V (NIST CSRC) → T chain.
+- **`hmac_sha512` row:** Operation cell names the MD fetch and asserts, `OSSL_MAC_PARAM_DIGEST` via `EVP_MAC_init`, the `get_mac_size` assert and the two added headers; KAT column carries the sbx ×3 → V (RFC 4231 §4.2) → T chain.
+- **New §3.7** — the `variant` finding with the sbx evidence, its application to the four remaining `variant` rows, and the [rec] on `ecdsa_sign`'s `P-256` note.
+- **§4 item 2:** all five (T), vectors verified before each first run.
+
+## Addendum 2 §5 — Timetable (commit `2179b9b`)
+
+- Header: "**updated Tuesday 22 September 2026, third edit**" entry; the second-edit entry's `<LOG>` resolved to "22 Sept progress log, Addendum 1, `90d00f7`".
+- Program-sources box: **6/15**; `aes256_gcm.c`'s `<LOG>` resolved to "Addendum 1 §2, `90d00f7`"; `sha256_digest.c` (`9a62150`) and `hmac_sha512.c` (`8a3d4f1`) added under `<LOG2>`; spec cited as `e71b72f`.
+- Two lines changed, 162 lines before and after.
+
+## Addendum 2 §6 — Corrections (this addendum)
+
+- **Addendum 1 (`90d00f7`):** `<A>` in its resume line, §7 and §8 is **`90d00f7`** (commit message `docs: 22 September Progress Log Update`). Addendum 1 §6 item 6's push is done — `origin/master` was at `90d00f7` at the start of this chat; the time of the push and of the footnote 6(a) sync were not recorded and are not recoverable from the chat.
+- **Timetable `6052d83`:** both `<LOG>` placeholders resolved in `2179b9b` to `90d00f7`.
+- **Timetable `2179b9b`:** `<LOG2>` in the header entry is **22 Sept log, Addendum 2, `<B>`**; `<LOG2>` in the program-sources box is **Addendum 2 §§2–3, `<B>`**.
+- **Spec `2699980` §1 item 2** listed `EVP_MD_get0_name` as a read-back function. It returns `SHA2-256` / `SHA2-512`, not the config strings; corrected in `e71b72f` (Addendum 2 §1). The `sha256_digest` and `hmac_sha512` rows carried "**confident**" — both now (T).
+- **Addendum 1 §2 "KAT status"** listed `sha256_digest` and `hmac_sha512` as memory-sourced. Both are now (T) (Addendum 2 §§2–3).
+- **`hmac_sha512.c`, draft 1 (this chat):** the two errors in Addendum 2 §3, one of them from Claude's snippet; fixed before the run. `8a3d4f1` is the version that ran.
+- **Claude, this chat:** the `OSSL_PARAM_END`-as-assignment snippet (Addendum 2 §3).
+
+## Addendum 2 §7 — Next
+
+1. **Window 3: program sources — `rsa_keygen`** next (spec §4 item 3, public-key group). No KAT: `EVP_PKEY_keygen` RSA 2048, `EVP_PKEY_pairwise_check` must pass, `modulus_bits` read back via `EVP_PKEY_get_bits`. It is one of the five `no-asm` probe programs. Then `rsa_sign_pss`, `rsa_encrypt_oaep`, `ecdsa_sign`, `ecdh_agree`, `dh_agree`; `dhparam_gen` after its ruling.
+2. **[rec] `ldd` check on `des_ecb`, `aes128_cbc`, `tdes_cbc`** (Addendum 1 §6 item 2) — still open; one command each.
+3. **Spec rulings before their programs:** the three in §3.1–3.3 (`dhparam_gen`, `composite_tls`, `negative_nocrypto`), plus the new §3.7 [rec] on `ecdsa_sign`'s `P-256` assert.
+4. Items 4–6 of the 21 Sept log §7 unchanged.
+5. **Push** `9a62150`, `8a3d4f1`, `e71b72f`, `2179b9b`, `<B>` to `origin/master`. Then the footnote 6(a) sync of this log, the timetable, the spec and the two sources to the Windows side: *done <time> local* / *pending*.
+
+## Addendum 2 §8 — Files on disk at hand-off
+
+| Path | State |
+|---|---|
+| `corpus/programs/sha256_digest.c` | `9a62150`; passes against `3.5.8-O2` (T, Addendum 2 §2) |
+| `corpus/programs/hmac_sha512.c` | `8a3d4f1`; passes against `3.5.8-O2` (T, Addendum 2 §3) |
+| `corpus/programs/aes256_gcm.c`, `aes128_cbc.c`, `tdes_cbc.c`, `des_ecb.c` | `bbd47a6`, `904e46f`, `79c7320`, `877a253`; unchanged |
+| `corpus/programs/CS6727_Program_Sources_Spec.md` | `e71b72f` |
+| `corpus/programs/` (other 9 sources) | do not exist yet |
+| `corpus/generator.toml` | `5a81c82`; unchanged |
+| `docs/CS6727_Timetable.md` | `2179b9b` |
+| `docs/CS6727_QuantumReadiness_Empty_Results_Tables.md` | v10, `814b5d1`; unchanged |
+| `docs/CS6727_Progress_Log_2026-09-22.md` | this file with Addenda 1 and 2, `<B>` |
+| `test/sha256_digest/`, `test/hmac_sha512/` | hand-built probe outputs (binary + `.map`), ignored, not committed |
+| `corpus/lib/openssl-*/` | five frozen trees; untouched (`3.5.8-O2` hash re-checked twice, Addendum 2 §§2–3) |
+| `apt-mark showhold` | six holds, unchanged; no apt activity this session |
+
+## Addendum 2 §9 — Commit list for this hand-off
+
+- `9a62150` — `corpus: programs/sha256_digest.c`
+- `8a3d4f1` — `corpus: programs/hmac_sha512.c`
+- `e71b72f` — `corpus: programs/CS6727_Program_Sources_Spec.md`
+- `2179b9b` — `docs: CS6727_Timetable.md`
+- `<B>` — `docs: 22 Sept progress log, addendum 2` (this file)
 
 Before each: `git status --short` before and after staging; `git grep --cached -n -E '/home/[A-Za-z]'` — the two accepted lines only.
