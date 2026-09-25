@@ -4,7 +4,7 @@ Covers the chat of Wed 24 Sept 11:59 – ~16:10 local, continuing from the 23 Se
 
 **Provenance convention.** (T) = tested on the real WSL2 Kali environment. (V) = web-verified. **(sbx)** = executed in Claude's sandbox container. **[rec]** = Claude recommendation not yet ruled on. **[rec → accepted]** = Claude recommendation ruled on in the chat.
 
-**To resume in a new chat:** upload this log, the repo copies of `CS6727_Timetable.md` (`ab60368`), `corpus/generator.toml` (`5a81c82`), `corpus/programs/CS6727_Program_Sources_Spec.md` (`4f3ddb1`) and `corpus/programs/ecdsa_sign.c` (`22ccbb0` — the template for `ecdh_agree`: its EC keygen block is reused twice and the sign/verify block is replaced by a derive block). Then state **"Continue Window 3: program sources — `ecdh_agree`"** (§7 item 1). The tables doc (v10, `814b5d1`) has not changed. Repo state at hand-off: **`<L>`** (this log) on top of `ab60368` (timetable), `4f3ddb1` (spec), `22ccbb0` (`ecdsa_sign.c`) and `3d43d0e` (23 Sept log). `origin/master` is at `3d43d0e` until the push (§7 item 5).
+**To resume in a new chat:** upload this log, the repo copies of `CS6727_Timetable.md` (`ab60368`), `corpus/generator.toml` (`5a81c82`), `corpus/programs/CS6727_Program_Sources_Spec.md` (`4f3ddb1`) and `corpus/programs/ecdsa_sign.c` (`22ccbb0` — the template for `ecdh_agree`: its EC keygen block is reused twice and the sign/verify block is replaced by a derive block). Then state **"Continue Window 3: program sources — `ecdh_agree`"** (§7 item 1). The tables doc (v10, `814b5d1`) has not changed. Repo state at hand-off: **`287630b`** (this log) on top of `ab60368` (timetable), `4f3ddb1` (spec), `22ccbb0` (`ecdsa_sign.c`) and `3d43d0e` (23 Sept log). `origin/master` is at `3d43d0e` until the push (§7 item 5).
 
 ---
 
@@ -150,13 +150,13 @@ To make, reviewed via `git diff --word-diff`:
 
 ## 4. Timetable (commit `ab60368`)
 
-- Header: new "**updated Thursday 24 September 2026, second edit**" entry under `<L>`: `ecdsa_sign` committed (T), sources 10/15; spec §3.7 ruled on the sandbox probe and confirmed on the frozen build; spec §3.11.
-- Program-sources box: **10/15**; `ecdsa_sign.c` 24 Sept (`22ccbb0`; `<L>` §2, pasted output).
+- Header: new "**updated Thursday 24 September 2026, second edit**" entry under `287630b`: `ecdsa_sign` committed (T), sources 10/15; spec §3.7 ruled on the sandbox probe and confirmed on the frozen build; spec §3.11.
+- Program-sources box: **10/15**; `ecdsa_sign.c` 24 Sept (`22ccbb0`; `287630b` §2, pasted output).
 - Footnote 6(h): "held on its first live test, `22ccbb0`" — optional.
 
 ## 5. Corrections (this log)
 
-- **23 Sept log resume line and §§9, 11** ("`<L>`"): `<L>` there is **`3d43d0e`**, commit message `docs: 23 Sept progress log`. Its §9 item 6 push is done — `origin/master` was at `3d43d0e` at the start of this chat; time not recorded.
+- **23 Sept log resume line and §§9, 11** ("`287630b`"): `287630b` there is **`3d43d0e`**, commit message `docs: 23 Sept progress log`. Its §9 item 6 push is done — `origin/master` was at `3d43d0e` at the start of this chat; time not recorded.
 - **Claude, this chat — first §3.7 probe:** printed `siglen = 0` for the ECDSA size query and briefly reported that the template's first-call buffer check would be vacuous. The probe put `n` in the same `printf` argument list as the `EVP_DigestSign` call that sets it; argument evaluation order is unspecified and GCC read `n` first. Isolated, the query returns 72 every time. Caught within the same sitting, before the walkthrough; no document carried the wrong value.
 - **Claude, this chat — `EC_` count:** the sandbox's 162 was not predicted to transfer, and it did not (153 on 3.5.8). Recorded as a per-version figure, not an error; the 23 Sept log §8's `RSA_` correction already warned against predicting counts from the sandbox.
 - **`ecdsa_sign.c` drafts 1–2 (this chat):** errors listed in §2, all fixed before the run; `22ccbb0` is the version that ran.
@@ -171,7 +171,7 @@ All `3.5.8-O2`, program -O2, asm, WSL2 Kali: RSA-2048 keygen 0.049 s / 0.030 s; 
 2. **[rec] `ldd` check on `des_ecb`, `aes128_cbc`, `tdes_cbc`** (22 Sept log Addendum 1 §6 item 2) — still open.
 3. **Spec rulings before their programs:** §3.1 (`dhparam_gen`), §3.2 (`composite_tls`), §3.3 (`negative_nocrypto`). §3.7 closed (§1).
 4. `step4b/scan_sigs.py` shebang check (23 Sept log §5). Items 4–6 of the 21 Sept log §7 unchanged.
-5. **Push** `22ccbb0`, `4f3ddb1`, `ab60368`, `<L>` to `origin/master`. Footnote 6(a) sync of this log, the timetable, the spec and `ecdsa_sign.c` to the Windows side: *done <time> local* / *pending*.
+5. **Push** `22ccbb0`, `4f3ddb1`, `ab60368`, `287630b` to `origin/master`. Footnote 6(a) sync of this log, the timetable, the spec and `ecdsa_sign.c` to the Windows side: *done 19:02 local*.
 
 ## 8. Files on disk at hand-off
 
@@ -184,7 +184,7 @@ All `3.5.8-O2`, program -O2, asm, WSL2 Kali: RSA-2048 keygen 0.049 s / 0.030 s; 
 | `corpus/generator.toml` | `5a81c82`; unchanged |
 | `docs/CS6727_Timetable.md` | `ab60368` |
 | `docs/CS6727_QuantumReadiness_Empty_Results_Tables.md` | v10, `814b5d1`; unchanged |
-| `docs/CS6727_Progress_Log_2026-09-24.md` | this file, `<L>` |
+| `docs/CS6727_Progress_Log_2026-09-24.md` | this file, `287630b` |
 | `test/ecdsa_sign/` | `ecdsa_sign` + `.map`, `gname_probe.c` + binary; ignored, not committed |
 | `corpus/lib/openssl-*/` | five frozen trees; untouched (`3.5.8-O2` hash re-checked, §2) |
 | `.git/config` | `core.fileMode = false` (unversioned) |
@@ -195,6 +195,26 @@ All `3.5.8-O2`, program -O2, asm, WSL2 Kali: RSA-2048 keygen 0.049 s / 0.030 s; 
 - `22ccbb0` — `corpus: programs/ecdsa_sign.c`
 - `4f3ddb1` — `corpus: programs/CS6727_Program_Sources_Spec.md`
 - `ab60368` — `docs: CS6727_Timetable.md`
-- `<L>` — `docs: 24 Sept progress log` (this file)
+- `287630b` — `docs: 24 Sept progress log` (this file)
 
 Before each: `git status --short` before and after staging; `git grep --cached -n -E '/home/[A-Za-z]'` — the two accepted lines only; `git ls-files -s <file>` → `100644`.
+
+## Addendum 1 — 24 Sept, ~19:30–19:45 local: timetable trimmed; closed-window appendix; footnote 6(i) [rec → accepted]
+
+Same chat, after the push of `287630b` (§7 item 5). Prompted by the observation that the timetable and spec are uploaded at the start of every chat and the timetable was growing with every session. Measured (sbx, on the `ab60368` text): timetable 30,988 bytes — header change-log paragraph 4,381 bytes and 17 "updated …" entries, one added per session; Windows 0–2 (all closed) 6,071 bytes; the program-sources box 1,089 bytes (Claude first reported it as 5.6 KB — the measurement had swept in the header line; corrected in the same sitting, §Corrections). Spec 26,617 bytes, of which the header is 801 — the spec's size is its §2 table and §3 rulings, which stop growing at 15/15; not touched.
+
+**Ruling:** three moves, nothing deleted, one commit — `docs: timetable — change log and closed windows to appendix; footnote 6(i)`:
+
+1. **Header change log retired.** The 17-entry paragraph is replaced by one sentence pointing at `git log --follow docs/CS6727_Timetable.md`; every entry already cited the log holding its evidence. The paragraph is preserved verbatim as `docs/CS6727_Timetable_Closed.md` §A.
+2. **Windows 0–2 moved out.** Full text (criteria, ticks, evidence notes) is now `docs/CS6727_Timetable_Closed.md` §B; the timetable keeps a three-line summary under "Windows 0–2 — closed". **The two Window 2 boxes still open — the QED cryptolib description JSON and the ML-QED-Lite skim, both annotated "carried into Window 3" but never listed there — are re-listed in Window 3 as boxes marked *(carried from Window 2)*.** Open-box count 57 before and after.
+3. **Program-sources box shortened** to the count, the spec citation and a pointer: per-program dates, commits and pasted output are in the spec header and the per-day logs; the list as it stood is `docs/CS6727_Timetable_Closed.md` §C.
+
+**New footnote 6(i):** no change log and no closed windows in the timetable; a closing window moves to the appendix in the same commit as the log that closes it, any open box in it re-listed first; appendix text is never edited after arrival (corrections go in a log); the appendix is not uploaded to chats.
+
+Result: timetable 30,988 → 22,178 bytes, 162 → 130 lines, and its size no longer tracks session count. The appendix is 12,350 bytes and stays out of chats. Strict `/home/` grep clean on both files.
+
+**Supersession record (timetable rule, "retired only by a correction entry in a log naming the superseding record"):** the header paragraph, the Window 0–2 sections and the sources box's per-program list as of `ab60368` are superseded by `docs/CS6727_Timetable_Closed.md` §§A–C at `48023da`.
+
+**Correction (this addendum):** Claude's size analysis in the chat gave the sources box as "5.6 KB, growing a clause per program"; it is 1,089 bytes. Item 3 was kept because it is still the one box that grows per program and the record it drops is duplicated in two uploaded files; on the corrected number its saving is ~0.8 KB, and it can be reverted from §C without loss if the per-program list is wanted back in the box.
+
+**Files:** `docs/CS6727_Timetable.md` (`48023da`), `docs/CS6727_Timetable_Closed.md` (new, `48023da`), this addendum (`<L2>`). Resume line unchanged; the next chat uploads the timetable at `48023da`, never the appendix.
