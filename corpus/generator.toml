@@ -70,55 +70,64 @@ probes = [
 # ---------------------------------------------------------------------------------------------
 # Frozen library builds — corpus/build_openssl.sh, 14 Sept 2026. Never rebuilt in place.
 # One entry per provenance block in corpus/lib-provenance.txt. The generator hashes
-# <path>/libcrypto.a before the first link and refuses to run on a mismatch.
+# <path>/libcrypto.a AND <path>/libcrypto.so.3 before the first link and refuses to run on a
+# mismatch (rule 1). libcrypto_sha256 is the archive (static rows); libcrypto_so_sha256 is the
+# shared object (dynamic rows) — added 27 Sept when the loader probe showed the dynamic rows
+# linked the one unpinned file in the tree.
 # ---------------------------------------------------------------------------------------------
 
 [builds."3.5.8-O0"]
-library_version  = "3.5.8"
-lib_opt          = "O0"
-lto              = false
-asm              = true
-path             = "corpus/lib/openssl-3.5.8-O0"
-libcrypto_sha256 = "b4ad71dcd5f6f6d2a8e5a1b01fdaf19c18d32b52c72fbc9dee6788dd948f0b11"
+library_version     = "3.5.8"
+lib_opt             = "O0"
+lto                 = false
+asm                 = true
+path                = "corpus/lib/openssl-3.5.8-O0"
+libcrypto_sha256    = "b4ad71dcd5f6f6d2a8e5a1b01fdaf19c18d32b52c72fbc9dee6788dd948f0b11"
+libcrypto_so_sha256 = "1ce21de3d0d5d8730cbc56e81f1780122de61d4ee9a02d0534a8511ca647ad57"
 
 [builds."3.5.8-O2"]
-library_version  = "3.5.8"
-lib_opt          = "O2"
-lto              = false
-asm              = true
-path             = "corpus/lib/openssl-3.5.8-O2"
-libcrypto_sha256 = "02bcdd4eeb80878d865a952197eac03c9d934b0b98b27754b8e99194952988f1"
+library_version     = "3.5.8"
+lib_opt             = "O2"
+lto                 = false
+asm                 = true
+path                = "corpus/lib/openssl-3.5.8-O2"
+libcrypto_sha256    = "02bcdd4eeb80878d865a952197eac03c9d934b0b98b27754b8e99194952988f1"
+libcrypto_so_sha256 = "642de014e3c8e713bf5e1036646b1d4df8022d515acc1e652a15d61e08a15217"
 
 [builds."3.5.8-LTO"]
 # Built -O2 -flto with AR=gcc-ar; NO -ffat-lto-objects, so the archive holds slim GIMPLE objects.
 # Any static link against it must be `gcc -flto` (plugin) — see [prog_opt.LTO].
 # Provenance CFLAGS line reads "-Wall -O3 -O2 -flto": Configure's own -O3 precedes the requested
 # -O2 and last flag wins. Correct as built; do not "fix".
-library_version  = "3.5.8"
-lib_opt          = "LTO"
-lto              = true
-asm              = true
-path             = "corpus/lib/openssl-3.5.8-LTO"
-libcrypto_sha256 = "94aa0e32ff485db03320744a002db9b427047a1c61ece2d2d684b9068a0bd236"
+library_version     = "3.5.8"
+lib_opt             = "LTO"
+lto                 = true
+asm                 = true
+path                = "corpus/lib/openssl-3.5.8-LTO"
+libcrypto_sha256    = "94aa0e32ff485db03320744a002db9b427047a1c61ece2d2d684b9068a0bd236"
+libcrypto_so_sha256 = "7660999ed7436a18a6f1a8f561cfa8f177bdaaf89554a266f5965a6203cbb164"
 
 [builds."3.3.1-O2"]
 # Held-out build (Table 7). No FIDB is ever built from it. The only 3.3.1 build — held-out C1 rows
 # link -O0 programs against it (see the heldout rows in [[configs]]).
-library_version  = "3.3.1"
-lib_opt          = "O2"
-lto              = false
-asm              = true
-path             = "corpus/lib/openssl-3.3.1-O2"
-libcrypto_sha256 = "56b241eeefbbd184c9d80d9ba4dc24f54e59073738995d3c26c7d3012dbe52cc"
+library_version     = "3.3.1"
+lib_opt             = "O2"
+lto                 = false
+asm                 = true
+path                = "corpus/lib/openssl-3.3.1-O2"
+libcrypto_sha256    = "56b241eeefbbd184c9d80d9ba4dc24f54e59073738995d3c26c7d3012dbe52cc"
+libcrypto_so_sha256 = "c5456667331b632d7562f56aeec63758cc2cfde81208e7c4785881a73adfa4ea"
 
 [builds."3.5.8-O0-noasm"]
 # no-asm subset probe build (decision 9, 14 Sept). asm = false here is what makes probe rows probe rows.
-library_version  = "3.5.8"
-lib_opt          = "O0"
-lto              = false
-asm              = false
-path             = "corpus/lib/openssl-3.5.8-O0-noasm"
-libcrypto_sha256 = "1f63ada9d421c36612f40deca0dd4dd5e82089156d395a1400fc25b2c967a8b2"
+# Its five rows are all static, so the .so.3 is never linked; the hash is kept so rule 1 is uniform.
+library_version     = "3.5.8"
+lib_opt             = "O0"
+lto                 = false
+asm                 = false
+path                = "corpus/lib/openssl-3.5.8-O0-noasm"
+libcrypto_sha256    = "1f63ada9d421c36612f40deca0dd4dd5e82089156d395a1400fc25b2c967a8b2"
+libcrypto_so_sha256 = "1b019dda8eaa36a5b75ad7c2ed4d175c9340aec41864a3fe326f43f95d538ae9"
 
 # ---------------------------------------------------------------------------------------------
 # Program-side flags, keyed on prog_opt. prog_opt is recorded in the manifest, not scored (§3.1).
@@ -150,6 +159,10 @@ ldflags = ["-Wl,-Map={out}.map"]
 libs    = ["libcrypto.a", "-lpthread", "-ldl"]
 
 [linkage.dynamic]
+# The link names the frozen .so.3 by path but records only its SONAME (NEEDED libcrypto.so.3), so
+# at run time the loader finds the SYSTEM library by default — T 27 Sept: Kali's 3.6.2, and the
+# PASS line is identical either way. The writer pins runtime resolution with
+# LD_LIBRARY_PATH = <path> on every functional check and asserts it via ldd (rule 13).
 ldflags = []
 libs    = ["libcrypto.so.3", "-lpthread", "-ldl"]
 
@@ -287,12 +300,14 @@ truth = [
 name      = "negative_nocrypto"
 source    = "corpus/programs/negative_nocrypto.c"
 providers = []
-truth     = []   # must be non-trivial: hash-like loop, lookup table, bit-twiddling — things that should tempt a constant scanner (§4)
+truth     = []   # no OpenSSL calls; library-free on every row — zero-member map, NEEDED libc.so.6 only (spec §3.14). Tempters: FNV-1a, LCG, permutation table, CRC-32 table (spec §3.3)
 
 # ---------------------------------------------------------------------------------------------
-# Manifest writer rules (18 Sept log §11.7 item 2; decisions A–C ruled 18 Sept). The writer refuses
-# to write a row, or fails the run, when any of these does not hold:
-#   1. sha256(<path>/libcrypto.a) == [builds].libcrypto_sha256, before the first link
+# Manifest writer rules (18 Sept log §11.7 item 2; decisions A–C ruled 18 Sept; rule 12 tables doc
+# v10 §9, 21 Sept; rule 13 the loader probe, 27 Sept). The writer refuses to write a row, or fails
+# the run, when any of these does not hold:
+#   1. sha256(<path>/libcrypto.a) == [builds].libcrypto_sha256 AND sha256(<path>/libcrypto.so.3)
+#      == [builds].libcrypto_so_sha256, for every build the run touches, before the first link
 #   2. prog_opt == lib_opt on every row except (heldout, C1)
 #   3. library_version, lib_opt, lto, asm on the row equal the [builds] lookup
 #   4. probe == (asm == false)
@@ -300,11 +315,21 @@ truth     = []   # must be non-trivial: hash-like loop, lookup table, bit-twiddl
 #   6. every truth role in `roles`; every truth family in `families`
 #   7. every binary_id unique across dev, heldout and probe rows
 #   8. functional_check == "pass" — a failing binary gets no manifest row (decision A); the file
-#      and its log stay on disk
+#      and its log stay on disk. Build half: rc == 0 and no diagnostic naming the program's
+#      source; link-time diagnostics from LTO archive members (-Wfree-nonheap-object in
+#      bn_exp.c, the lto-wrapper -Xassembler notice — T 28 Sept, C11) are logged, not fatal
 #   9. sha256 and size_bytes are computed by the writer from the file as written (decision B)
 #  10. image_base on every row equals the top-level constant (cross-check; the harness asserts the
 #      computed base per row in Window 6)
 #  11. end of a full run: count(probe == false) == 240 and count(probe == true) <= 5
+#  12. the PASS line equals, exactly, "<name> PASS" followed by " <k>=<v>" for each param of each
+#      truth entry, entries and params in config order; no pairs for an empty truth
+#      (negative_nocrypto: "negative_nocrypto PASS"); one trailing newline, nothing on stderr
+#  13. every functional check runs with LD_LIBRARY_PATH = realpath(<path>) of the row's build; on
+#      rows with linkage == "dynamic" and providers != [], ldd under that same env must resolve
+#      libcrypto.so.3 to a file under realpath(<path>) (T 27 Sept: without it the loader picks
+#      the system 3.6.2 and the check still passes). Static rows and providers == [] rows are
+#      exempt from the ldd assert — the negative's dynamic rows have no libcrypto NEEDED at all
 # ---------------------------------------------------------------------------------------------
 
 [writer]
