@@ -10,12 +10,30 @@
 image_base = "0x100000"   # Ghidra 12.1 default base for DYN images; measured on aes_331 (18 Sept log §1)
 
 # TOML rule: every bare (top-level) key must come before the first [table] header, or it is filed
-# under that table. So image_base, roles, families, configs and probes live here, above [builds].
+# under that table. So image_base, roles, families, member_families, configs and probes live here, 
+# above [builds].
 
 # Truth vocabulary the writer validates against (rule 6). Only `internal` is scored differently
 # (tables doc §2.1); sign/agree feed Table 5's ECDSA-vs-ECDH row.
 roles    = ["sign", "encrypt", "keygen", "agree", "digest", "mac", "internal"]
 families = ["RSA", "ECC-P256", "DH", "AES", "SHA-2", "DES", "TDEA"]
+
+# member_families -> rules for linked-not-reachable. Each row is one rule: `match` is a regex tested
+# against an archive member name as the linker map prints it (e.g. libcrypto-lib-rsa_ossl.o),
+# `families` the entries of `families` a match implies. Rows combine by UNION: a member gets every
+# family from every row that matches it (aesni-sha256 is AES and SHA-2), and there are no exclusion
+# rows — a name is excluded by no pattern reaching it. Members no row matches are counted and listed
+# in the row's .lnr.log; never a family, never an error.
+member_families = [
+  { match = "^lib(crypto|default|common)-lib-(bn_|der_|tb_)?rsa", families = ["RSA"]},
+  { match = "sha(256|512|2_prov)", families = ["SHA-2"]},
+  { match = "^lib(crypto|default)-lib-(aes|aesni|vpaes|bsaes|e_aes|cipher_aes)", families = ["AES"]},
+  { match = "^lib(crypto|default|common)-lib-(ec_|ecp_|ec2_|ecdsa_|ecdh_|eck_|tb_eckey|der_ec_)", families = ["ECC-P256"]},
+  { match = "^lib(crypto|default)-lib-(dh_|ffc_|bn_dh|tb_dh)", families = ["DH"]},
+  { match = '^lib(crypto|legacy)-lib-(ecb_enc\.o|cfb_enc\.o|cfb64enc\.o|ofb64enc\.o|xcbc_enc\.o|e_des\.o|e_xcbc_d\.o|cipher_des)', families = ["DES"]},
+  { match = '^lib(crypto|default)-lib-(ecb3_enc\.o|cfb64ede\.o|ofb64ede\.o|e_des3\.o|cipher_tdes)', families = ["TDEA"]},
+  { match = '^libcrypto-lib-(des_enc|set_key)\.o$', families = ["DES", "TDEA"]},
+]
 
 # ---------------------------------------------------------------------------------------------
 # Configurations. (split, config) is the row key: dev C1 and heldout C1 are distinct rows with the
@@ -153,8 +171,10 @@ ldflags = ["-flto"]
 # was measured on (18 Sept log §1). NOT -static: that forces a non-PIE ET_EXEC at 0x400000 and
 # breaks the single image_base constant (writer rule 10). Fully static, if ever wanted, is
 # -static-pie (stays DYN), and needs its own image_base measurement first.
-# The linker map feeds linked_not_reachable (§2.2). {out} is the output path without extension.
-# LTO maps show .lto_priv.N / .constprop.N renames — the map extraction matches symbols by prefix.
+# The linker map feeds linked_not_reachable (§2.2, rule 14); extraction is by archive MEMBER name
+# (the libcrypto.a(…) entries), not by symbol, so the .lto_priv.N / .constprop.N renames in LTO
+# maps do not touch it — C3, C7 and C11 list the same 852 members (T 28 Sept).
+# {out} is the output path without extension.
 ldflags = ["-Wl,-Map={out}.map"]
 libs    = ["libcrypto.a", "-lpthread", "-ldl"]
 
@@ -330,6 +350,9 @@ truth     = []   # no OpenSSL calls; library-free on every row — zero-member m
 #      libcrypto.so.3 to a file under realpath(<path>) (T 27 Sept: without it the loader picks
 #      the system 3.6.2 and the check still passes). Static rows and providers == [] rows are
 #      exempt from the ldd assert — the negative's dynamic rows have no libcrypto NEEDED at all
+#  14. on a static row, linked_not_reachable is the union of families matched by member_families
+#      over the map's members, minus the row's truth families, in families order; null on dynamic
+#      rows; unmapped members go to the row's .lnr.log, never fail the row
 # ---------------------------------------------------------------------------------------------
 
 [writer]
