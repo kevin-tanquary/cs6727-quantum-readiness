@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import os
+import re
 import sys
 import json
 import shutil
@@ -23,7 +24,7 @@ def load_config(path):
     with open(path, "rb") as f_hand:
         cfg = tomllib.load(f_hand)
 
-    for key in ("image_base", "roles", "families", "configs", "probes", "builds", "prog_opt", "linkage", "strip", "programs", "writer"):
+    for key in ("image_base", "roles", "families", "member_families", "configs", "probes", "builds", "prog_opt", "linkage", "strip", "programs", "writer"):
 
         if key not in cfg:
             sys.exit(f"config {path}: missing top-level table or key '{key}'")
@@ -104,6 +105,16 @@ def validate_config(cfg):
 
     if len(ids) != expected:
         fail(7, f"{len(ids)} binary_ids, expected {expected}")
+    
+    # Rule 14 — member_families: every pattern compiles, every family is in the vocabulary.
+    for i, m in enumerate(cfg["member_families"]):
+    	try:
+    	    re.compile(m["match"])
+    	except re.error as e:
+    	    fail(14, f"member_families row {i}: pattern {m['match']!r} does not compile ({e})")
+    	for fam in m["families"]:
+    	    if fam not in families:
+    	        fail(14, f"member_families row {i}: family {fam!r} not in families")
 
 def sha256_file(path):
     h = hashlib.sha256()
@@ -234,9 +245,31 @@ def linked_not_reachable(cfg, program, map_path):
             i = line.find("libcrypto.a(")
             if i >= 0:
                 members.add(line[i + len("libcrypto.a("):line.index(")", i)])
-    # Family mapping from member names is the NEXT Window 3 box; for the first run the
-    # count is recorded and the list is empty for every row, not only the negative.
-    return {"members": len(members), "families": []}
+    table = [(re.compile(m["match"]), m["families"]) for m in cfg["member_families"]]
+    by_family = {f: [] for f in cfg["families"]}
+    unmapped = []
+    for name in sorted(members):
+        hit = False
+        for pat, fams in table:
+            if pat.search(name):
+                hit = True
+                for f in fams:
+                    by_family[f].append(name)
+        if not hit:
+            unmapped.append(name)
+    
+    present = [key for key, value in by_family.items() if value]
+    truth = {t["family"] for t in program["truth"]}
+    result = [f for f in present if f not in truth]
+    
+    lines = [f"members {len(members)}"]
+    lines += [f"{f} {len(by_family[f])}" for f in cfg["families"]]
+    lines.append(f"truth {' '.join(sorted(truth)) or '-'}")
+    lines.append(f"linked_not_reachable {' '.join(result) or '-'}")
+    lines.append(f"unmapped {len(unmapped)}")
+    lines += unmapped
+    text = "\n".join(lines) + "\n"
+    return result, text
 
 def manifest_row(cfg, row, program, build, out, cmd, lnr):
     return {
@@ -303,7 +336,8 @@ def build_row(cfg, row, args, built):
     if row["linkage"] == "static":
         map_path = (out if not row["stripped"]
                     else built[(row["split"], row["strip_of"], row["program"])]) + ".map"
-        lnr = linked_not_reachable(cfg, program, map_path)
+        lnr, text = linked_not_reachable(cfg, program, map_path)
+        log("lnr", text)
 
     built[(row["split"], row["config"], row["program"])] = out
     return manifest_row(cfg, row, program, build, out, cmd, lnr)
