@@ -27,3 +27,10 @@ qed 04c44fa Wed Apr 2 04:24:23 2025 -0400
 angr 9.2.20 (qed-venv; pycparser==2.22 added — pycparser.ply removed upstream)
 harness venv: Python 3.13.12, packages in requirements.txt
 qed venv: packages in qed-requirements.txt
+# 2026-10-01 Window 4 rule-set baselines (findcrypt-yara, kionactf); no apt — pip into the harness venv only (footnote 2)
+apt-mark showhold (2026-10-01, re-run after the failed 30 Sept xxd install): binutils clang gcc gcc-15 libc6-dev openjdk-21-jdk — unchanged
+yara-python 4.5.4 (harness venv, .venv; manylinux wheel, bundled libyara; no yara CLI installed; scans run via test/yara_run.py)
+findcrypt-yara 044644b9c52ae3e7b2305bac15b0c12c9e31a282 (polymorf/findcrypt-yara, cloned 2026-09-30 to $HOME/cs6727-scratch/findcrypt-yara)
+findcrypt3.rules sha256 65c2315c3182d1ed8d7915c949a7c0d6e385399fe87dcb0b6bb4ef5aeb4ee886
+crypto-detection 1b1c7bfede7133f097ed823bed64df92f4a4bc96 (kionactf/crypto-detection, cloned 2026-09-30 to $HOME/cs6727-scratch/crypto-detection; 19 rule files under yararules/, run via yararules/rules.yar)
+yararules/rules.yar sha256 13187461b448b1c300b4fbcdcab0db08fba08cadeeef8d8bb06c07d60843a652
