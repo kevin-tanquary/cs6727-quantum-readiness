@@ -1,0 +1,44 @@
+# detector/signatures.toml — CS 6727 Quantum Readiness constant-tables scan lookup list
+#
+# rule: bytes are recorded as they appear in the file on disk — OpenSSL's storage form, never
+# the textbook big-endian form — and every row was found by hex search in a frozen corpus binary
+# before commit
+#
+# caveat from corpus/programs/CS6727_Program_Sources_Spec.md §3.15 - on a static row every table
+# is present regardless of program, so a hit identifies the library, and reachability is what
+# turns it into a claim about the program.
+#
+# Form vocabulary (le32 / le64 = little-endian words as stored; bytes = a byte string as stored,
+# for the ec_curve.c table). Two deliberate absences — RSA (no fixed constants; FID's channel)
+# and CRC-32 (out of vocabulary; the negative's tempter is aimed at findcrypt, not this list)
+#
+# The nine 1 Sept anchors are step4b/scan_sigs.py committed at a19f394
+#
+# found_in counts measured 30 Sept with test/sig_grid.py; identical on every asm-build static row
+# checked (sha256_digest C3, tdes_cbc C3, ecdsa_sign C7, dh_agree C7); 0 on every row of the negative
+
+# must equal families in corpus/generator.toml; the reader asserts it
+families = ["RSA", "ECC-P256", "DH", "AES", "SHA-2", "DES", "TDEA"]
+
+signatures = [
+  # AES
+  { families = ["AES"], name = "AES fwd S-box", form = "bytes", hex = "637c777bf26b6fc53001672bfed7ab76", source = "1 Sept log §4 (Q1), via step4b/scan_sigs.py; confirmed 30 Sept", found_in = "3.5.8-O0__sha256_digest__C3 (4)", notes = "first 16 of 256 bytes; asm builds only — 4 copies in the perlasm objects; the no-asm build stores only the inverse box as bytes (Td4) and masks the forward box out of Te" },
+  { families = ["AES"], name = "AES inv S-box", form = "bytes", hex = "52096ad53036a538bf40a39e81f3d7fb", source = "1 Sept log §4 (Q1), via step4b/scan_sigs.py; confirmed 30 Sept", found_in = "3.5.8-O0__sha256_digest__C3 (4)", notes = "first 16 of 256 bytes; 4 copies on the asm build, 1 (Td4) on the no-asm build" },
+  { families = ["AES"], name = "AES Te0 C-order", form = "le32", hex = "a56363c6847c7cf8997777ee8d7b7bf6", source = "1 Sept log §4 (Q1), via step4b/scan_sigs.py; lengthened 30 Sept", found_in = "3.5.8-O0-noasm__aes128_cbc__C3 (1)", notes = "first 4 of 256 entries; aes_core.c form, present only on the no-asm build" },
+  { families = ["AES"], name = "AES Td0 C-order", form = "le32", hex = "50a7f4515365417ec3a4171a965e273a", source = "1 Sept log §4 (Q1), via step4b/scan_sigs.py; lengthened 30 Sept", found_in = "3.5.8-O0-noasm__aes128_cbc__C3 (1)", notes = "first 4 of 256 entries; aes_core.c form, present only on the no-asm build" },
+  { families = ["AES"], name = "AES Te asm-order", form = "le32", hex = "c66363a5c66363a5f87c7c84f87c7c84ee777799ee777799f67b7b8df67b7b8d", source = "1 Sept log §4 (Q1), via step4b/scan_sigs.py; lengthened 30 Sept", found_in = "3.5.8-O0__sha256_digest__C3 (1)", notes = "first 4 of 256 entries; perlasm layout, each entry stored twice; byte-reversed relative to the C-order Te0 row; present only on asm builds" },
+
+  # SHA-2
+  { families = ["SHA-2"], name = "SHA-256 K[0..3]", form = "le32", hex = "982f8a4291443771cffbc0b5a5dbb5e9", source = "1 Sept log §4 (Q1), via step4b/scan_sigs.py; lengthened 30 Sept", found_in = "3.5.8-O0__sha256_digest__C3 (5)", notes = "K[0..3] of 64; the 16-byte run is not contiguous in the SHA-512 table; asm build: 5 hits in 3 perlasm tables — two store each 4-word group twice, one single-copy; the sha256-mb ×4 layout is not matched; no-asm build: 1 hit, sha256.c's K256" },
+  { families = ["SHA-2"], name = "SHA-512 K[0..1]", form = "le64", hex = "22ae28d7982f8a42cd65ef2391443771", source = "1 Sept log §4 (Q1), via step4b/scan_sigs.py; lengthened 30 Sept", found_in = "3.5.8-O0__sha256_digest__C3 (2)", notes = "K[0..1] of 80; 2 copies on the asm build, 1 on the no-asm build" },
+
+  # ECC
+  { families = ["ECC-P256"], name = "P-256 order frag", form = "bytes", hex = "bce6faada7179e84", source = "1 Sept log §4 (Q1), via step4b/scan_sigs.py; confirmed 30 Sept in _EC_X9_62_PRIME_256V1", found_in = "3.5.8-O2__ecdsa_sign__C7 (1)", notes = "bytes 16-23 of the 32-byte order n, big-endian (ec_curve.c form); cannot distinguish ECDSA from ECDH (docs/CS6727_QuantumReadiness_Empty_Results_Tables.md §2.4)" },
+  { families = ["ECC-P256"], name = "P-256 b", form = "bytes", hex = "5ac635d8aa3a93e7b3ebbd55769886bc", source = "30 Sept log §4.3 (P-256)", found_in = "3.5.8-O2__ecdsa_sign__C7 (1)", notes = "first 16 of 32 bytes of the curve coefficient b, big-endian (ec_curve.c _EC_X9_62_PRIME_256V1); present on asm and no-asm builds alike; cannot distinguish ECDSA from ECDH (docs/CS6727_QuantumReadiness_Empty_Results_Tables.md §2.4)" },
+
+  # DES
+  { families = ["DES", "TDEA"], name = "DES SPtrans[0..7]", form = "le32", hex = "0008080200000800020000020208080200000002020808000200080002000002", source = "1 Sept log §4 (Q1), via step4b/scan_sigs.py; lengthened 30 Sept", found_in = "3.5.8-O0__tdes_cbc__C3 (1)", notes = "first 8 of 512 entries (8 boxes × 64); the shared DES/TDEA core in des_enc.o — the bytes findcrypt's DES_sbox rule fires on; a hit on a tdes_cbc row is the Window 7 scoring question (corpus/programs/CS6727_Program_Sources_Spec.md §3.15)" },
+
+  # DH
+  { families = ["DH"], name = "DH ffdhe2048 prime low words", form = "le64", hex = "ffffffffffffffff975c286138426b88faefb2c1264af3c6", source = "24 Sept log (dh_agree section); corpus/programs/CS6727_Program_Sources_Spec.md §3.13; confirmed 30 Sept", found_in = "3.5.8-O2__dh_agree__C7 (1)", notes = "low 3 of 32 words of the ffdhe2048 prime, LE-word storage form (bn_dh.c), never the RFC's big-endian bytes; the top words are shared by every RFC 7919 group; present in every static image via the default provider — identifies the library build, not the program" },
+]
