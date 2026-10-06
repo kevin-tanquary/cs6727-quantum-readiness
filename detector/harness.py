@@ -4,8 +4,8 @@
 Grown from step4b/q4_fid_count.py (11 Sept log §1.1). New here: the manifest
 reader keyed on binary_id, the held-out refusal, the resume check, the sha256
 check on the file, the image_base assert, and the results.jsonl row in the
-tables doc v12 §9 shape. No detector channel exists yet, so `detected` is
-always [] for now; each channel will append to it later.
+tables doc v13 §9 shape. `detected` is channels.run_all(prog, shift) -- the
+channels live in detector/channels.py (5 Oct log); the harness never builds a claim.
 
 Locations ruled 2 Oct [rec -> accepted]: this file at detector/harness.py (100755);
 results at results/results.jsonl (committed); the freeze marker at
@@ -165,6 +165,8 @@ print(f"JVM maxMemory     : {Runtime.getRuntime().maxMemory()/2**30:.2f} GiB (re
 from ghidra.feature.fid.db import FidFileManager   # the .db package, not .service (11 Sept log §1.1)
 mgr = FidFileManager.getInstance()
 
+import channels
+
 
 def user_fidbs():
     return [(str(ff.getPath()), bool(ff.isActive())) for ff in mgr.getUserAddedFiles()]
@@ -221,10 +223,11 @@ for bid, row, path in todo:
             print(f"functions total   : {total}")
             print(f"FID bookmarks     : {fid_bm}   (Analysis bookmark categories: {cats})")
 
-            # Signal channels go here. Each one appends
-            #   {"family": ..., "params": {...}, "signals": [...], "confidence": ...}
-            # to `detected`. The harness records what each channel claims; the analysis
-            # script decides what is correct. Nothing here ever writes "correct": true.
+            # Signal channels: channels.run_all runs them and returns the claim list
+            # (tables doc v13 §9 shape -- family, params, signals). The harness records
+            # what each channel claims; the analysis script decides what is correct.
+            # Nothing here ever writes "correct": true.
+            detected = channels.run_all(prog, shift)
 
     except SystemExit:
         raise                                        # an assert above is a stop, not a crash
