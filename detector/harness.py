@@ -4,13 +4,19 @@
 Grown from step4b/q4_fid_count.py (11 Sept log §1.1). New here: the manifest
 reader keyed on binary_id, the held-out refusal, the resume check, the sha256
 check on the file, the image_base assert, and the results.jsonl row in the
-tables doc v13 §9 shape. `detected` is channels.run_all(prog, shift) -- the
+tables doc v14 §9 shape. `detected` is channels.run_all(prog, shift) -- the
 channels live in detector/channels.py (5 Oct log); the harness never builds a claim.
 
 Locations ruled 2 Oct [rec -> accepted]: this file at detector/harness.py (100755);
 results at results/results.jsonl (committed); the freeze marker at
 docs/DETECTOR_FREEZE.md (the twin of corpus/FREEZE.md); tool string "ours" until
 the Window 8 tool-name box closes.
+
+FIDBs (7 Oct): $HOME/cs6727-scratch/fid/openssl-3.5.8-<level>.fidb, chosen per row
+from the manifest's lib_opt (probe rows -> O2, ruled 2 Oct), hashed against the
+4 Oct values before use, attached per row and detached at row end so the
+preference file never carries a FIDB between rows or runs. The results row
+records which FIDB scored it (`fidb`, ruling 6 of the 7 Oct sitting).
 """
 
 import argparse
@@ -29,12 +35,21 @@ DEFAULT_MARKER   = "docs/DETECTOR_FREEZE.md"    # the detector-freeze marker; mu
 BIN_DIR          = "corpus/bin"                 # files live at corpus/bin/<library_build_id>/<binary_id>
 TOOL             = "ours"                       # the results row's tool field; renamed when the tool name is chosen
 
+FIDB_DIR    = os.path.expanduser("~/cs6727-scratch/fid")   # footnote 6(b): FIDBs live outside the repo
+FIDB_RECORD = "openssl:3.5.8:fidsrc:"                       # the record string typed into CreateMultipleLibraries
+                                                             # (4 Oct log §1); FIDB_RECORD + level is what every
+                                                             # Function ID bookmark on a row must name
+FIDB_SHA256 = {                                              # the three FIDBs as built 4 Oct (versions.txt, 943d53e);
+    "O0":  "c5afe1cae65734d24a82c634d0cd9ce39a21c1bef76a417b6877a22149574840",         # the harness hashes the file before attaching it, so a
+    "O2":  "efefc661a4bf19a3ce34beb5c4e11017dc154c550dba455a9f71a94838878bef",         # rebuilt or swapped FIDB stops the run -- writer rule 1's
+    "LTO": "a84f75023bd30f2818db436c38339d0e7c317d5ffce3119c06009b425f6739cc",         # pattern on the detector's side
+}
+
 ap = argparse.ArgumentParser(description="CS 6727 detector harness (skeleton)")
 ap.add_argument("binary_ids", nargs="+", metavar="BINARY_ID")
 ap.add_argument("--manifest", default=DEFAULT_MANIFEST)
 ap.add_argument("--results",  default=DEFAULT_RESULTS)
 ap.add_argument("--marker",   default=DEFAULT_MARKER)
-ap.add_argument("--fidb",     help="attach this .fidb before analysis (omit = expect no FIDB attached)")
 ap.add_argument("--proj-dir", default=os.path.expanduser("~/cs6727-scratch/ghidra"))
 ap.add_argument("--heap",     default="-Xmx4g")
 a = ap.parse_args()
@@ -138,12 +153,24 @@ for bid in a.binary_ids:
     if actual != row["sha256"]:
         sys.exit(f"{bid}: sha256 {actual[:12]}... != manifest {row['sha256'][:12]}...")
 
+    # Pre-flight: choose the FIDB level, build the path, stop if the file is missing or its hash is wrong
+    # Level is "O2" if the binary is a probe, otherwise the level is lifted from "lib_opt"
+    level = "O2" if row["probe"] else row["lib_opt"]
+    fidb  = os.path.join(FIDB_DIR, f"openssl-3.5.8-{level}.fidb")
+    if not os.path.isfile(fidb):
+        sys.exit(f"{bid}: FIDB for level {level} not found: {fidb}")
+    fidb_sha = sha256_file(fidb)
+    if fidb_sha != FIDB_SHA256[level]:
+        sys.exit(f"{bid}: {fidb} sha256 {fidb_sha[:12]}... != recorded {FIDB_SHA256[level][:12]}...")
+
     # Fresh project per binary (named after it). Re-opening an analyzed program silently skips FID.
     for gpr in (os.path.join(a.proj_dir, bid + ".gpr"), os.path.join(a.proj_dir, bid, bid + ".gpr")):
         if os.path.exists(gpr):
             sys.exit(f"{bid}: project exists: {gpr} -- remove it or pick another --proj-dir")
 
-    todo.append((bid, row, path))
+    # Package the list of binaries that has passed every pre-flight check and necessary data elements
+    # to pass to analysis
+    todo.append((bid, row, path, level, fidb))
 
 if not todo:
     print("nothing to run")
@@ -160,6 +187,7 @@ launcher.start()
 
 import pyghidra
 from java.lang import Runtime
+from java.io import File
 print(f"JVM maxMemory     : {Runtime.getRuntime().maxMemory()/2**30:.2f} GiB (requested {a.heap})")
 
 from ghidra.feature.fid.db import FidFileManager   # the .db package, not .service (11 Sept log §1.1)
@@ -167,35 +195,50 @@ mgr = FidFileManager.getInstance()
 
 import channels
 
-
+# Returns the user-added FIDB list as (path, active) tuples
 def user_fidbs():
     return [(str(ff.getPath()), bool(ff.isActive())) for ff in mgr.getUserAddedFiles()]
 
+# looks up the FIDB object Ghidra created when the harness attached that file, because detaching requires
+# handing Ghidra that object back rather than the file path
+def user_fidb_for(path):
+    """The FidFile object the manager holds for this path, or None. removeUserFile wants
+    the object, not the path (jvm_check, 7 Oct)."""
+    for ff in mgr.getUserAddedFiles():
+        if os.path.abspath(str(ff.getPath())) == os.path.abspath(path):
+            return ff
+    return None
+
 
 # Same rule as Q4: the FIDB state must be exactly what this run expects, or nothing runs.
-if a.fidb:
-    from java.io import File
-    mgr.addUserFidFile(File(os.path.abspath(a.fidb)))
-    hit = [x for x in user_fidbs() if os.path.basename(x[0]) == os.path.basename(a.fidb)]
-    if not hit or not hit[0][1]:
-        sys.exit(f"attach failed or FIDB inactive: user-added list = {user_fidbs()} -- Detach in GUI and re-run")
-    print(f"attach mechanism  : FidFileManager.addUserFidFile(File); user-added list = {user_fidbs()}")
-else:
-    if user_fidbs():
-        sys.exit(f"expected no user-added FIDBs, found {user_fidbs()} -- Tools > Function ID > Detach, then re-run")
-    print("attach mechanism  : none (user-added list empty)")
+# Attachment is per row now (the row's level decides the file), so at start the user-added
+# list must be empty -- a leftover from a crashed run, or a GUI attach, stops the run here.
+if user_fidbs():
+    sys.exit(f"expected no user-added FIDBs at start, found {user_fidbs()} -- Tools > Function ID > Detach, then re-run")
+print("attach mechanism  : FidFileManager.addUserFidFile(File) per row; removeUserFile at row end; list empty at start")
 
 version = tool_version()
 
 # ---- One row at a time; a results row is appended the moment it is done ----------------------
 
-for bid, row, path in todo:
+for bid, row, path, level, fidb in todo:
     print(f"\n{bid}")
     t0 = time.time()
     detected, status, error = [], "ok", None
+    record = FIDB_RECORD + level                              # what every FID bookmark on this row must name
+
+    # Attach this row's FIDB before the program is opened, so the Function ID analyzer sees it;
+    # assert the user-added list is exactly this one file, active. The detach is in the finally
+    # below, so a crash or a stop in between never leaves it attached.
+    mgr.addUserFidFile(File(fidb))
+    attached = user_fidbs()
+    if len(attached) != 1 or os.path.basename(attached[0][0]) != os.path.basename(fidb) or not attached[0][1]:
+        sys.exit(f"{bid}: attach failed or FIDB inactive: user-added list = {attached}")
+    print(f"FIDB              : {os.path.basename(fidb)}  level {level}  record {record}")
+
     try:
-        with pyghidra.open_program(path, project_location=a.proj_dir, project_name=bid, analyze=True) as flat:
-            prog = flat.getCurrentProgram()
+        with pyghidra.open_program(path, project_location=a.proj_dir, project_name=bid, analyze=False) as flat:
+            prog = flat.getCurrentProgram()                   # opened without analysis; analyzed below
 
             # Address rebase: where Ghidra put the file vs where the linker put it.
             # Every nm/map address meets a Ghidra address through `shift`, nowhere else.
@@ -207,15 +250,21 @@ for bid, row, path in todo:
                 sys.exit(f"{bid}: Ghidra image base {image_base:#x} != manifest {want:#x}")
             print(f"image base        : {image_base:#x}  linked base {linked_base:#x}  shift {shift:#x}  (manifest agrees)")
 
+            # By default, Ghidra FID analyzer only looks at functions that have no imported or user defined names (FUN...). This works well
+            # with stripped binaries, but unstripped binaries whose function names are imported, those functions by default are ignored by
+            # Ghidra FID analyzer. Setting `Always Apply FID Labels` tells FID to examine every function regardless if it already has a name
+            # or not (ruled 7 Oct). Option string read from the JVM (jvm_check, 7 Oct). Measured once on sha256_digest
+            # C3, default vs set, before the first committed row.
+            flat.setAnalysisOption(prog, "Function ID.Always Apply FID Labels", "true")
+            flat.analyzeAll(prog)
+
             # Ask Ghidra how many functions it found in this binary.
             total = prog.getFunctionManager().getFunctionCount()
 
-            # Diagnostics: of the functions Ghidra found, how many of them Function ID
-            # bookmarked (a match, or a multi-candidate conflict). With no FIDB attached this
-            # must be 0 and no "Function ID" category should appear -- Q4 showed Ghidra's
-            # bundled FIDBs fire on nothing here, so once a corpus FIDB is attached every FID
-            # bookmark is attributable to it, with no background to subtract. With one
-            # attached, this count is the FID channel's input.
+            # Diagnostics: of the functions Ghidra found, how many Function ID bookmarked (a
+            # match, or a multi-candidate conflict). Every one is attributable to the attached
+            # FIDB -- the background is 0 on seven corpus binaries with none attached (Q4;
+            # 3-5 Oct). The count is the FID channel's input; the attribution check is below.
             cats = {}
             for bm in prog.getBookmarkManager().getBookmarksIterator("Analysis"):
                 cats[str(bm.getCategory())] = cats.get(str(bm.getCategory()), 0) + 1
@@ -223,8 +272,19 @@ for bid, row, path in todo:
             print(f"functions total   : {total}")
             print(f"FID bookmarks     : {fid_bm}   (Analysis bookmark categories: {cats})")
 
+            # Attribution: every FID bookmark's comment must name this row's record string; a
+            # foreign string means a foreign FIDB. The first comment is printed so the first run
+            # shows the exact spelling Ghidra writes.
+            fid_comments = [str(bm.getComment()) for bm in prog.getBookmarkManager().getBookmarksIterator("Analysis")
+                            if "Function ID" in str(bm.getCategory())]
+            if fid_comments:
+                print(f"FID first comment : {fid_comments[0]!r}")
+            foreign = [c for c in fid_comments if record not in c]
+            if foreign:
+                sys.exit(f"{bid}: {len(foreign)} of {len(fid_comments)} FID bookmarks do not name {record}, e.g. {foreign[0]!r}")
+
             # Signal channels: channels.run_all runs them and returns the claim list
-            # (tables doc v13 §9 shape -- family, params, signals). The harness records
+            # (tables doc v14 §9 shape -- family, params, signals). The harness records
             # what each channel claims; the analysis script decides what is correct.
             # Nothing here ever writes "correct": true.
             detected = channels.run_all(prog, shift)
@@ -234,6 +294,14 @@ for bid, row, path in todo:
     except Exception as e:                           # Ghidra fell over: record it, keep going
         status, error = "crashed", f"{type(e).__name__}: {e}"
         print(f"crashed           : {error}")
+    finally:
+        # Detach, whatever happened above. The user-added list is persisted in Ghidra's
+        # preferences, so an attached FIDB would outlive this process and refuse the next run.
+        ff = user_fidb_for(fidb)
+        if ff is not None:
+            mgr.removeUserFile(ff)
+        if user_fidbs():
+            sys.exit(f"{bid}: FIDB still attached after removeUserFile: {user_fidbs()}")
 
     wall    = time.time() - t0
     peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024   # KB -> MB; the process
@@ -243,6 +311,7 @@ for bid, row, path in todo:
         "binary_id":    bid,
         "tool":         TOOL,
         "tool_version": version,
+        "fidb":         record,                      # which FIDB scored this row (7 Oct ruling 6; tables doc v14)
         "detected":     detected,
         "wall_s":       round(wall, 1),
         "peak_rss_mb":  peak_mb,
