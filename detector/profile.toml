@@ -1,0 +1,74 @@
+# CS 6727 detector -- library profile: OpenSSL 3.5.8
+#
+# Per-library data the detector reads beside detector/signatures.toml (tables doc §9:
+# "constant signatures in a data file and banner regexes in a library profile").
+# This file holds the FID channel's name -> family translation; the banner regex
+# joins it when the banner channel is written. The detector reads this file and
+# signatures.toml, nothing else -- never the manifest, never corpus/generator.toml.
+#
+# function_names: Ghidra's Function ID analyzer matches a function body to a record
+# in the attached FIDB and applies that record's *name* (a libcrypto symbol). The
+# channel runs the name through these rows to get the family a claim is about. A
+# name may match more than one row (rsa_sha256_sign_init -> RSA and SHA-2): union
+# semantics, the member_families shape in corpus/generator.toml. `pattern` is a
+# Python regular expression applied with re.search; a family word counts as a token
+# when it starts the name or follows `_` or `2` (the decoders spell `der2rsa`).
+#
+# Measured 7 Oct 2026 (T) against the FIDBs' own name universes: defined code
+# symbols of the frozen -O0 and -O2 archives (15,680 / 13,312 unique names against
+# 17,940 / 10,200 records) and of test/fid_generic/fid_generic, the LTO FIDB's source
+# (6,016 names against 5,206 records). Counts per row are in `notes` as O0 / O2 / LTO.
+#
+# exclude: names that are never mapped, checked before the rows. The LTO FIDB was
+# built from a linked program, so it holds records for that program's own functions:
+# the dispatcher main and the five corpus-program bodies LTO did not inline
+# (run_composite_tls, run_dh_agree, run_ecdsa_sign, run_rsa_encrypt_oaep,
+# run_rsa_sign_pss). A C11/C12 binary's main is compiled from the same source, so a
+# FID match on a run_* name would be the detector recognizing the test program
+# itself -- leakage, not detection. The channel prints every match on an excluded
+# name so the sweep records whether it ever occurred.
+
+library = "openssl"
+version = "3.5.8"
+
+# The detector's output vocabulary -- must equal signatures.toml's list and
+# corpus/generator.toml's; the analysis script asserts all three agree.
+families = ["RSA", "ECC-P256", "DH", "AES", "SHA-2", "DES", "TDEA"]
+
+exclude = ['^run_', '^main$']
+
+[[function_names]]
+name     = "RSA"
+families = ["RSA"]
+pattern  = '(^|_|2)(rsa|RSA)'
+notes    = "711 / 671 / 456. No trailing boundary: every token starting rsa is RSA (rsa_, RSA_, ossl_rsa_, rsaz_ AVX2 code, RSAPrivateKey, bn_rsa_fips186_*, der2rsa, pvk2rsa). One known miss, camel-case ossl_DER_w_algorithmIdentifier_MDWithRSAEncryption, left unmapped. ASN1_UNIVERSALSTRING is rejected by the boundary."
+
+[[function_names]]
+name     = "ECC-P256"
+families = ["ECC-P256"]
+pattern  = '(^|_|2)(EC([_A-WYZ]|$)|ec(_|$|dsa|dh|p_|p[0-9]|key|kem|pubkey|2blob|2text))'
+notes    = "736 / 678 / 444. Uppercase EC followed by anything but X (ECX_KEY is X25519); lowercase ec only in the spellings that are EC-family code: ec_, ecdsa, ecdh, ecp_ (ecp_nistz256 asm), ecp<digit>, eckey, eckem, ecpubkey, ec2blob, ec2text, and a trailing _ec. Rejected on purpose: ecx_/ecd_/ecxkem (X25519, X448, Ed25519, Ed448), every *_ecb_* (a cipher mode), echo_console, econtent. All curves map to this one family (tables doc §2.4)."
+
+[[function_names]]
+name     = "DH"
+families = ["DH"]
+pattern  = '(^|_|2)(dh|DH)(_|$|params|x|X)'
+notes    = "387 / 367 / 243. dh_, DH_, ossl_dh_, DHparams, dhx/DHX (the DHX key type), der2dhx. ffc_* (shared DH/DSA parameter code) is deliberately not a row."
+
+[[function_names]]
+name     = "AES"
+families = ["AES"]
+pattern  = '(^|_|2)(aes|AES|vpaes|bsaes|vaes)'
+notes    = "464 / 431 / 361. No trailing boundary: every token starting aes is AES (aes_, AES_, aesni_, aes128gcm, cipher_hw_aes_*, _aesni_* perlasm internals, asm_AES_*). vpaes/bsaes/vaes are the SSSE3, bit-sliced and AVX-512 implementations. GCM/CCM/XTS mode helpers that name no cipher (gcm_*, ghash_*) stay unmapped."
+
+[[function_names]]
+name     = "SHA-2"
+families = ["SHA-2"]
+pattern  = '(^|_|2)(sha|SHA)(224|256|384|512)'
+notes    = "198 / 198 / 180. SHA256_*, sha256_block_*, SHA512*, EVP_sha256, and names carrying the digest as a parameter (rsa_sha256_sign_init, aesni_cbc_hmac_sha256_*), which also map to their other family -- the §2.1 contamination rule at function level. A sha2_ alternative was tried and removed: it matched the whole SLH-DSA provider (204 names, PQC, out of scope)."
+
+[[function_names]]
+name     = "DES"
+families = ["DES", "TDEA"]
+pattern  = '(^|_|2)(des|DES|tdes|TDES)(_|$|x|X|3)'
+notes    = "177 / 170 / 112. DES_, des_, ossl_des_, tdes_, DES_ecb3_*, cipher_hw_des_*. The shared core (des_enc.o, set_key.o) serves both families, so one row claims both -- the member_families shape; the Window 7 scoring rule separates them. destroy/description/destruct/deserialize are rejected by the trailing boundary."
