@@ -36,9 +36,12 @@ BIN_DIR          = "corpus/bin"                 # files live at corpus/bin/<libr
 TOOL             = "ours"                       # the results row's tool field; renamed when the tool name is chosen
 
 FIDB_DIR    = os.path.expanduser("~/cs6727-scratch/fid")   # footnote 6(b): FIDBs live outside the repo
-FIDB_RECORD = "openssl:3.5.8:fidsrc:"                       # the record string typed into CreateMultipleLibraries
-                                                             # (4 Oct log §1); FIDB_RECORD + level is what every
-                                                             # Function ID bookmark on a row must name
+FIDB_RECORD  = "openssl:3.5.8:fidsrc:"                      # the record string as the 4 Oct log and tables doc v14
+                                                             # write it; FIDB_RECORD + level is the row's `fidb` field
+FIDB_LIBRARY = "openssl 3.5.8 fidsrc:"                      # the same record as Ghidra spells it in the plate comment
+                                                             # of every FID-matched function -- the three
+                                                             # CreateMultipleLibraries fields joined by spaces (run 3,
+                                                             # 8 Oct); FIDB_LIBRARY + level is what the harness asserts
 FIDB_SHA256 = {                                              # the three FIDBs as built 4 Oct (versions.txt, 943d53e);
     "O0":  "c5afe1cae65734d24a82c634d0cd9ce39a21c1bef76a417b6877a22149574840",         # the harness hashes the file before attaching it, so a
     "O2":  "efefc661a4bf19a3ce34beb5c4e11017dc154c550dba455a9f71a94838878bef",         # rebuilt or swapped FIDB stops the run -- writer rule 1's
@@ -52,6 +55,7 @@ ap.add_argument("--results",  default=DEFAULT_RESULTS)
 ap.add_argument("--marker",   default=DEFAULT_MARKER)
 ap.add_argument("--proj-dir", default=os.path.expanduser("~/cs6727-scratch/ghidra"))
 ap.add_argument("--heap",     default="-Xmx4g")
+ap.add_argument("--fid-default", action="store_true", help="leave Always Apply FID Labels at Ghidra's default (false) -- the 7 Oct ruling-2 measurement")
 a = ap.parse_args()
 
 # Every path in the manifest is repo-relative, so the cwd must be the repo root.
@@ -191,6 +195,7 @@ from java.io import File
 print(f"JVM maxMemory     : {Runtime.getRuntime().maxMemory()/2**30:.2f} GiB (requested {a.heap})")
 
 from ghidra.feature.fid.db import FidFileManager   # the .db package, not .service (11 Sept log §1.1)
+from ghidra.framework.preferences import Preferences   # Ghidra's stored preferences: where FID.USER.ADDED lives (8 Oct)
 mgr = FidFileManager.getInstance()
 
 import channels
@@ -225,7 +230,8 @@ for bid, row, path, level, fidb in todo:
     print(f"\n{bid}")
     t0 = time.time()
     detected, status, error = [], "ok", None
-    record = FIDB_RECORD + level                              # what every FID bookmark on this row must name
+    record  = FIDB_RECORD + level                             # the row's `fidb` field (ruling 6, 7 Oct)
+    library = FIDB_LIBRARY + level                            # what every FID plate comment on this row must name
 
     # Attach this row's FIDB before the program is opened, so the Function ID analyzer sees it;
     # assert the user-added list is exactly this one file, active. The detach is in the finally
@@ -255,7 +261,18 @@ for bid, row, path, level, fidb in todo:
             # Ghidra FID analyzer. Setting `Always Apply FID Labels` tells FID to examine every function regardless if it already has a name
             # or not (ruled 7 Oct). Option string read from the JVM (jvm_check, 7 Oct). Measured once on sha256_digest
             # C3, default vs set, before the first committed row.
-            flat.setAnalysisOption(prog, "Function ID.Always Apply FID Labels", "true")
+            # The option is set on the program's own "Analyzers" options inside a transaction: FlatProgramAPI has no
+            # option setter (setAnalysisOption lives on GhidraScript, and a script already runs inside a transaction --
+            # first run, 8 Oct). The value is read back before analysis so the run proves the option took. --fid-default
+            # leaves the option at its default for the ruling-2 measurement; the print below records which way the run went.
+            opts = prog.getOptions("Analyzers")                   # the program's analysis options (Program.ANALYSIS_PROPERTIES)
+            txid = prog.startTransaction("set FID option")        # program options cannot change outside a transaction
+            opts.setBoolean("Function ID.Always Apply FID Labels", not a.fid_default)
+            prog.endTransaction(txid, True)                       # True = commit
+            applied = opts.getBoolean("Function ID.Always Apply FID Labels", False)
+            if applied != (not a.fid_default):
+                sys.exit(f"{bid}: Always Apply FID Labels did not take (wanted {not a.fid_default}, read back {applied})")
+            print(f"FID option        : Always Apply FID Labels = {applied}")
             flat.analyzeAll(prog)
 
             # Ask Ghidra how many functions it found in this binary.
@@ -272,16 +289,29 @@ for bid, row, path, level, fidb in todo:
             print(f"functions total   : {total}")
             print(f"FID bookmarks     : {fid_bm}   (Analysis bookmark categories: {cats})")
 
-            # Attribution: every FID bookmark's comment must name this row's record string; a
-            # foreign string means a foreign FIDB. The first comment is printed so the first run
-            # shows the exact spelling Ghidra writes.
-            fid_comments = [str(bm.getComment()) for bm in prog.getBookmarkManager().getBookmarksIterator("Analysis")
-                            if "Function ID" in str(bm.getCategory())]
-            if fid_comments:
-                print(f"FID first comment : {fid_comments[0]!r}")
-            foreign = [c for c in fid_comments if record not in c]
+            # Attribution: every FID bookmark (either category) sits at a function entry whose plate
+            # comment -- written by FID, ending `Library: <library>` -- must name this row's FIDB; a
+            # foreign library string means a foreign FIDB. The bookmark comment itself never carries
+            # the library (run 3, 8 Oct), so the plate comment is what is checked. A FID bookmark whose
+            # address no longer holds a function (Ghidra removed it after FID ran; 3 of 15,540 on C4,
+            # run 5, 9 Oct) has no plate comment: counted as an orphan and skipped, not attributed.
+            fm = prog.getFunctionManager()
+            foreign = []                                          # (address, plate comment) of every bookmark that fails
+            orphan  = 0                                           # FID bookmarks with no function under them
+            for bm in prog.getBookmarkManager().getBookmarksIterator("Analysis"):
+                if "Function ID" not in str(bm.getCategory()):
+                    continue
+                fn = fm.getFunctionAt(bm.getAddress())
+                if fn is None:
+                    orphan += 1
+                    continue
+                cmt = str(fn.getComment()) if fn.getComment() is not None else ""
+                if ("Library: " + library) not in cmt:
+                    foreign.append((bm.getAddress().getOffset(), cmt))
+            print(f"FID orphan bookmarks: {orphan}")
             if foreign:
-                sys.exit(f"{bid}: {len(foreign)} of {len(fid_comments)} FID bookmarks do not name {record}, e.g. {foreign[0]!r}")
+                sys.exit(f"{bid}: {len(foreign)} of {fid_bm} FID bookmarks do not name {library!r}, "
+                         f"e.g. {foreign[0][0]:#x} {foreign[0][1]!r}")
 
             # Signal channels: channels.run_all runs them and returns the claim list
             # (tables doc v14 §9 shape -- family, params, signals). The harness records
@@ -300,8 +330,13 @@ for bid, row, path, level, fidb in todo:
         ff = user_fidb_for(fidb)
         if ff is not None:
             mgr.removeUserFile(ff)
+            Preferences.store()                      # removeUserFile updates the preference but never saves it;
+                                                     # addUserFidFile does (first run, 8 Oct) -- so save it here
         if user_fidbs():
             sys.exit(f"{bid}: FIDB still attached after removeUserFile: {user_fidbs()}")
+        # The stored preference now reads `FID.USER.ADDED=` with an empty value (run 3, 8 Oct);
+        # the start-of-run assert reads it back on the next run, and footnote 6(j)'s grep is
+        # `grep '^FID.USER.ADDED=.'` -- empty means detached.
 
     wall    = time.time() - t0
     peak_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024   # KB -> MB; the process
