@@ -9,10 +9,10 @@ three's claims. Rulings 5 Oct (5 Oct log):
   - a claim carries its evidence addresses in an internal `where` key, stripped by
     run_all before the list goes back to the harness -- results.jsonl keeps the
     three-key §9 shape exactly;
-  - `params` is {} on a constants claim; confidence is dropped from the §9 results contract 
+  - `params` is {} on a constants claim; confidence is dropped from the §9 results contract
     (v13) -- a column nothing reads or writes.
 
-This module reads detector/signatures.toml and nothing else -- never the manifest,
+This module reads detector/signatures.toml and profile.toml -- never the manifest,
 never corpus/generator.toml. Hit counts are printed as diagnostics, never written into
 a claim (Table 3b scores rule presence, not instance count -- v11).
 
@@ -20,11 +20,15 @@ No Ghidra import at module level: the TOML loading is checkable without a JVM.
 """
 
 import os
+import re
 import tomllib
 
 SIGNATURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "signatures.toml")
 _SIGS = None     # cache: (families, rows) after the first load; the harness loops over
                  # many binaries in one process, and the file never changes mid-run
+
+PROFILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "profile.toml")
+_PROF = None     # cache: (families, excludes, rows); same reason as _SIGS
 
 def load_signatures():
     """Read detector/signatures.toml once and return (families, rows).
@@ -70,6 +74,56 @@ def load_signatures():
 
     _SIGS = (families, rows)
     return _SIGS
+
+def load_profile():
+    """Read detector/profile.toml once and return (families, excludes, rows).
+
+    FID hands the channel a function name (RSA_sign); the results row needs a
+    family (RSA). This file is the translation between the two -- the six regex
+    rows measured 7 Oct on the FIDBs' own name universes.
+
+    families -- the output vocabulary; must equal signatures.toml's list, order
+                included (vocabulary order is output order). Raises if not.
+    excludes -- compiled regexes checked before the rows; a name matching one is
+                never mapped (the LTO FIDB's run_* / main records, 7 Oct log §2.5).
+    rows     -- one dict per [[function_names]] entry: name, families (a list; the
+                DES row claims both DES and TDEA), pattern (compiled, applied with
+                re.search -- the leading (^|_|2) boundary is part of the pattern).
+
+    Each pattern is compiled once here, not once per name: six patterns against
+    ~15,000 names per binary. `notes` is read and ignored, as `form` is in the
+    signatures loader. A bad row raises: a wrong profile stops the run before it
+    writes a nonsense family into results.jsonl.
+    """
+
+    global _PROF
+    if _PROF is not None:
+        return _PROF
+
+    with open(PROFILE, "rb") as f_hand:
+        data = tomllib.load(f_hand)
+
+    families = data["families"]
+    sig_fams = load_signatures()[0]
+    if families != sig_fams:
+        raise ValueError(f"profile.toml families {families} != signatures.toml families {sig_fams}")
+    excludes = [re.compile(p) for p in data["exclude"]]
+    rows = []
+    for r in data["function_names"]:
+        name = r["name"]
+        fams = r["families"]
+
+        # Every family a row claims must be in the vocabulary -- a typo here would
+        # otherwise surface as an unknown family in results.jsonl.
+        bad = [f for f in fams if f not in families]
+        if bad:
+            raise ValueError(f"profile.toml row {name!r}: unknown families {bad}")
+
+        pattern = re.compile(r["pattern"])
+        rows.append({"name": name, "families": fams, "pattern": pattern})
+
+    _PROF = (families, excludes, rows)
+    return _PROF
 
 def scan(prog, pattern):
     """Every address in the program's memory where `pattern` occurs, as a list of ints.
@@ -132,11 +186,116 @@ def constants(prog, shift):
     return claims
 
 def function_id(prog, shift):
-    """Function ID channel -- not yet written. Design ruled when the per-level FIDB is
-    attached by the harness (4 Oct log §6 item 3): walk the function table and the FID
-    bookmarks, map names to families with the per-library name -> family table."""
-    return []
+    """Function ID channel: one claim per family whose code Ghidra's FID analyzer recognised.
 
+    The harness attached this row's FIDB and ran the analyzer; this channel reads what it
+    left behind. Evidence is the FID *plate comment* on the function at each FID bookmark
+    (categories `Function ID Analyzer` and `Function ID Conflict`, 8 Oct rulings 10 and
+    12) -- never the function's name, which on an unstripped row is .symtab's and on a
+    conflict is FID's own `FID_conflict:<name>` (7 Oct ruling 1). The comment is
+
+        Library Function - <kind>
+         <name>                 one per line; several on a multiple match
+        <blank>
+        Library: <library>
+
+    Two kind strings are written by Ghidra 12.1: `Single Match` and `Multiple Matches With
+    Different Base Names` (one body, several names). `Same Base Name` was not seen on
+    15,537 bookmarks (run 6, 9 Oct) -- identical records are either folded into a Single
+    Match or hidden behind a count. A body matching more records than Ghidra will list
+    gets `N names - too many to list` in place of the names: counted as *truncated*, never
+    mapped (ruling 14). Nothing is lost by that: the 25 names defined in ten or more -O0
+    members carry no family word (measured 10 Oct), and many distinct names sharing one
+    body fail unanimity by construction. Every readable bookmark goes through one rule
+    (7 Oct ruling 3, 8 Oct ruling 7): each name is run through profile.toml's rows; the
+    bookmark counts for a family set only if every name gives the same non-empty set.
+    Otherwise it is unmapped (no name has a family word) or dropped (the names disagree)
+    -- an identical body across families is evidence for none.
+
+    Before the rows, the exclude list: a name matching ^run_ or ^main$ is the generic
+    program's own body in the LTO FIDB (7 Oct log §2.5); matching it would be the
+    detector recognising the test program. Printed every time, never mapped.
+
+    `signals` carries function_id:<name> once per distinct name per family; `where`
+    carries one address per bookmark (ruling 8). `shift` is accepted and unused, as in
+    constants(). Reads profile.toml only. Counts go to stdout; the claim records presence.
+    """
+
+    families, excludes, rows = load_profile()
+    fm = prog.getFunctionManager()
+    sigs_by_family = {f: set() for f in families}
+    hits_by_family = {f: [] for f in families}
+    # kinds = dict that captures the kinds of matches
+    # single matches: function hash matches a single entry in the FIDB (name, hash)
+    # multiple matches different base names: function hash matches multiple entries in the FIDB with different base names but same hash (name, hash) (i.e. rsa_dead and rsa_beef)
+    kinds = {}
+    libraries = set()
+    excluded = [] # names matching ^run_/^main$: the generic program's own bodies in the LTO FIDB (7 Oct §2.5)
+    unmapped = [] # bookmarks whose names carry no family word (one entry per bookmark; examples flatten the names)
+    dropped = [] # multiple matches, different base names - base names do not agree on a single family set (i.e. rsa_dead and sha_beef map to same FID hash)
+    seen = 0 # FID bookmarks the loop read; the five bins plus counted sum to this
+    truncated = 0 # bookmarks whose names Ghidra withheld (N names - too many to list; ruling 14)
+    orphans = 0 # bookmarks with no function under them (ruling 13)
+
+    for bm in prog.getBookmarkManager().getBookmarksIterator("Analysis"):                       # walk every bookmark Ghidra wrote of type `Analysis`
+        if str(bm.getCategory()) not in ("Function ID Analyzer", "Function ID Conflict"):       # keep only the two categories
+            continue
+        seen += 1
+        addr = bm.getAddress()          # take the bookmark address
+        fn = fm.getFunctionAt(addr)     # ask Ghidra for the function that starts there
+        if fn is None:                  # if no function at bookmark address
+            orphans += 1
+            continue
+
+        lines = [l.strip() for l in str(fn.getComment() or "").split("\n")]                 # get the function plate comment
+        kind = lines[0].replace("Library Function - ", "")                                  # the kind of match, with the Library Function - prefix removed
+        names = [l for l in lines[1:] if l and not l.startswith("Library:")]                # every non-blank line after the first that isn't `Library:` is a candidate function name
+        lib = next((l[len("Library: "):] for l in lines if l.startswith("Library:")), None) # find the library used
+        kinds[kind] = kinds.get(kind, 0) + 1                                                # tally the kind
+        libraries.add(lib)                                                                  # remember the library
+
+        if any(re.fullmatch(r"\d+ names\s+-\s+too many to list", n) for n in names):        # Ghidra withheld the names (run 6, 9 Oct; ruling 14)
+            truncated += 1
+            continue
+
+        if any(e.search(n) for n in names for e in excludes):                               # if any name matches the excluded list (^run_ or ^main$), print it, bin it, and move on
+            print(f"  {'FID excluded match':32} {names} at {addr}")
+            excluded.append(names)
+            continue
+
+        famsets = [frozenset(f for r in rows if r["pattern"].search(n) for f in r["families"]) for n in names]  # For each candidate name, the set of families from every profile row whose pattern matches it (a name can hit two rows → two families)
+        if all(not s for s in famsets):                             # if famsets is a collection of empty sets, then no family was mapped to the function
+            unmapped.append(names)
+            continue
+        if len(set(famsets)) != 1:                                  # more than one distinct set: the names disagree (or one is empty beside a non-empty)
+            dropped.append(names)
+            continue
+
+        for f in famsets[0]:                                        # exactly one set and it's non-empty, count it
+            sigs_by_family[f].update(f"function_id:{n}" for n in names)
+            hits_by_family[f].append(f"{addr.getOffset():#x}")
+
+    print(f"  {'FID bookmarks seen':32} {seen}  {kinds}")                                                       # how many bookmarks seen split by kind
+    print(f"  {'FID excluded':32} {len(excluded)}")                                                             # how many hit the exclude list (expect 0)
+    print(f"  {'FID truncated (names withheld)':32} {truncated}")
+    print(f"  {'FID orphan':32} {orphans}")
+    for f in families:                                                                                          # one line per family, how many bookmarks hit it
+        print(f"  {'FID ' + f:32} {len(hits_by_family[f])}")
+    print(f"  {'FID unmapped':32} {len(unmapped)}  e.g. {sorted(set(n for ns in unmapped for n in ns))[:8]}")   # how many functions had no family, with the first 8 as examples
+    print(f"  {'FID dropped (disagree)':32} {len(dropped)}  e.g. {dropped[:5]}")                                # how many functions couldn't agree on a family, with the first 5 as examples
+    print(f"  {'FID libraries seen':32} {sorted(libraries, key=str)}")                                          # the libraries seen
+    
+    claims = []
+    for fam in families:                                            # vocabulary order, as constants()
+        if not sigs_by_family[fam]:                                 # no names for this family, no claim
+            continue
+        claims.append({
+            "family":  fam,
+            "params":  {},                                          # no name recovers a key size yet
+            "signals": sorted(sigs_by_family[fam]),                 # sorted so the row is deterministic
+            "where":   hits_by_family[fam],                         # internal; run_all strips it
+        })
+    return claims
 
 def banners(prog, shift):
     """Version-banner channel -- not yet written. Will use scan() on the banner string
