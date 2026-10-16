@@ -2,9 +2,10 @@
 #
 # Per-library data the detector reads beside detector/signatures.toml (tables doc §9:
 # "constant signatures in a data file and banner regexes in a library profile").
-# This file holds the FID channel's name -> family translation; the banner regex
-# joins it when the banner channel is written. The detector reads this file and
-# signatures.toml, nothing else -- never the manifest, never corpus/generator.toml.
+# Two tables: `function_names`, the FID channel's name -> family translation, and
+# `banners`, the banner channel's request-name rows -- each described above its rows.
+# The detector reads this file and signatures.toml, nothing else -- never the
+# manifest, never corpus/generator.toml. `exclude` applies to function_names only.
 #
 # function_names: Ghidra's Function ID analyzer matches a function body to a record
 # in the attached FIDB and applies that record's *name* (a libcrypto symbol). The
@@ -72,3 +73,88 @@ name     = "DES"
 families = ["DES", "TDEA"]
 pattern  = '(^|_|2)(des|DES|tdes|TDES)(_|$|x|X|3)'
 notes    = "177 / 170 / 112. DES_, des_, ossl_des_, tdes_, DES_ecb3_*, cipher_hw_des_*. The shared core (des_enc.o, set_key.o) serves both families, so one row claims both -- the member_families shape; the Window 7 scoring rule separates them. destroy/description/destruct/deserialize are rejected by the trailing boundary."
+
+# banners: the strings a program passes to OpenSSL when it asks for an algorithm
+# (EVP_MD_fetch(NULL, "SHA2-256", NULL), EVP_PKEY_CTX_new_from_name(NULL, "RSA", NULL),
+# EVP_PKEY_CTX_set_group_name(ctx, "P-256")). They sit in the program's own .rodata,
+# survive strip and every optimization level, and are present on dynamic rows. The
+# channel finds `anchor` with Memory.findBytes, keeps a hit only at a string start (the
+# byte before it is NUL, or Ghidra holds a reference to the address) and only in a
+# loaded block, reads to the NUL, and applies `pattern` with re.match. Every hit's
+# address goes into `where`: on a static row libcrypto carries its own copies of most
+# of these names, and separating the program's copy from the library's is the
+# reachability channel's job, not this file's.
+#
+# Measured 14 Oct 2026 (T) on all fifteen 3.5.8-O0 C2 rows: every OpenSSL program
+# leaves its request strings, the negative leaves none. Known gap: OpenSSL fetch names
+# are case-insensitive; these rows match the canonical spelling only.
+
+[[banners]]
+name     = "req-rsa"
+families = ["RSA"]
+anchor   = "RSA"
+pattern  = '^RSA(-PSS)?$'
+notes    = "rsa_sign_pss, rsa_keygen, rsa_encrypt_oaep C2: 1 each. RSA-PSS admitted as a valid fetch name; no corpus program uses it. The provider's alias string RSA:rsaEncryption:1.2.840... fails the $."
+
+[[banners]]
+name     = "req-ec"
+families = ["ECC-P256"]
+anchor   = "EC"
+pattern  = '^EC$'
+notes    = "ecdsa_sign, ecdh_agree, composite_tls C2: 1 each. Bare EC only; ECDH, ECDSA and X25519-family names are rejected by the $ or never start a string."
+
+[[banners]]
+name     = "req-ec-p256"
+families = ["ECC-P256"]
+anchor   = "P-256"
+pattern  = '^P-256$'
+notes    = "ecdsa_sign 2, ecdh_agree 4, composite_tls 4 in the strings sweep: the OSSL_PARAM group-name request plus one strcmp literal per key; a PASS line's curve=P-256 is inside a format string and the string-start rule rejects it. All curves map to the one family (tables doc §2.4); a second curve is a second row."
+
+[[banners]]
+name     = "req-ec-prime256v1"
+families = ["ECC-P256"]
+anchor   = "prime256v1"
+pattern  = '^prime256v1$'
+notes    = "ecdsa_sign, ecdh_agree, composite_tls C2: 1 each -- a strcmp literal in the VERIFY step (the group name read back is accepted as prime256v1 or P-256), never a request in the corpus; admitted because it is a group name OpenSSL accepts."
+
+[[banners]]
+name     = "req-dh"
+families = ["DH"]
+anchor   = "DH"
+pattern  = '^DHX?$'
+notes    = "dh_agree C2: DH 1. dhparam_gen C2: DHX 1 (FIPS 186-4 paramgen is DHX-only; spec §3.1, 25 Sept)."
+
+[[banners]]
+name     = "req-dh-ffdhe"
+families = ["DH"]
+anchor   = "ffdhe"
+pattern  = '^ffdhe\d+$'
+notes    = "dh_agree C2: ffdhe2048 x3. Any RFC 7919 group name."
+
+[[banners]]
+name     = "req-aes"
+families = ["AES"]
+anchor   = "AES-"
+pattern  = '^AES-\d+-[A-Z]+$'
+notes    = "aes128_cbc C2: AES-128-CBC. aes256_gcm C2: AES-256-GCM. composite_tls C2: AES-128-GCM. aes128_cbc is the string-start case: the literal follows the ciphertext array, whose last byte 0x7d is printable, so the NUL test cannot admit it; the reference test is expected to (run 2, 14 Oct). Key length in the name is Table 5's, not this row's."
+
+[[banners]]
+name     = "req-sha2"
+families = ["SHA-2"]
+anchor   = "SHA"
+pattern  = '^SHA2?-?(224|256|384|512)$'
+notes    = "SHA2-256 is the EVP_MD_fetch argument; the standalone SHA-256 is the EVP_MD_is_a check. The further SHA-256 line-ends in the strings sweep (2-3 per program) are the tails of an error message and the PASS format string, rejected by the string-start rule, so the channel expects 2 hits per SHA-256 program. hmac_sha512 C2: SHA2-512, SHA-512. All three OpenSSL spellings admitted; SHA1, SHA3-*, SHAKE* rejected -- many anchor hits on a static row, all cheap."
+
+[[banners]]
+name     = "req-tdea"
+families = ["TDEA"]
+anchor   = "DES-EDE"
+pattern  = '^DES-EDE3?(-[A-Z]+)?$'
+notes    = "tdes_cbc C2: DES-EDE3-CBC 1. Both keying options: DES-EDE3* is 3-key (the corpus program), DES-EDE* without the 3 is 2-key -- DES-EDE found as a library copy on sha256_digest C4 (15 Oct). Names TDEA specifically, the separation the shared DES_SPtrans table cannot make; 2-key vs 3-key is Table 5's TDEA row, not this one's."
+
+[[banners]]
+name     = "req-des"
+families = ["DES"]
+anchor   = "DES-"
+pattern  = '^DES-(?!EDE)[A-Z]+$'
+notes    = "des_ecb C2: DES-ECB 1. Every DES-EDE* name is excluded here by the lookahead and lands on req-tdea. DES-CBC, DES-CFB, DES-OFB, DES-CDMF found as library copies on sha256_digest C4 (15 Oct)."
