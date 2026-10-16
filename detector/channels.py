@@ -28,7 +28,7 @@ _SIGS = None     # cache: (families, rows) after the first load; the harness loo
                  # many binaries in one process, and the file never changes mid-run
 
 PROFILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "profile.toml")
-_PROF = None     # cache: (families, excludes, rows); same reason as _SIGS
+_PROF = None     # cache: (families, excludes, rows, banners); same reason as _SIGS
 
 def load_signatures():
     """Read detector/signatures.toml once and return (families, rows).
@@ -76,24 +76,32 @@ def load_signatures():
     return _SIGS
 
 def load_profile():
-    """Read detector/profile.toml once and return (families, excludes, rows).
+    """Read detector/profile.toml once and return (families, excludes, rows, banners).
 
-    FID hands the channel a function name (RSA_sign); the results row needs a
-    family (RSA). This file is the translation between the two -- the six regex
-    rows measured 7 Oct on the FIDBs' own name universes.
+    Two lookups live in this file. FID hands the channel a function name (RSA_sign);
+    the results row needs a family (RSA): `rows` is that translation -- the six regex
+    rows measured 7 Oct on the FIDBs' own name universes. A program asks OpenSSL for
+    an algorithm by name ("RSA", "SHA2-256", "AES-128-CBC"): `banners` is the list of
+    those request names -- the ten rows measured 14 Oct on the fifteen C2 binaries.
 
     families -- the output vocabulary; must equal signatures.toml's list, order
                 included (vocabulary order is output order). Raises if not.
-    excludes -- compiled regexes checked before the rows; a name matching one is
+    excludes -- compiled regexes checked before the FID rows; a name matching one is
                 never mapped (the LTO FIDB's run_* / main records, 7 Oct log §2.5).
+                Never applied to banner rows.
     rows     -- one dict per [[function_names]] entry: name, families (a list; the
                 DES row claims both DES and TDEA), pattern (compiled, applied with
                 re.search -- the leading (^|_|2) boundary is part of the pattern).
+    banners  -- one dict per [[banners]] entry: name, families (a non-empty list),
+                anchor (bytes -- what Memory.findBytes searches for), pattern
+                (compiled, applied with re.match to the NUL-terminated text found at
+                an anchor hit; the `$` is what rejects the provider's alias strings).
 
-    Each pattern is compiled once here, not once per name: six patterns against
-    ~15,000 names per binary. `notes` is read and ignored, as `form` is in the
-    signatures loader. A bad row raises: a wrong profile stops the run before it
-    writes a nonsense family into results.jsonl.
+    Each pattern is compiled once here, not once per name or per hit. `notes` is
+    read and ignored, as `form` is in the signatures loader. A bad row raises -- an
+    unknown family, an empty family list on a banner row (there are no marker rows),
+    a non-ASCII anchor -- because a wrong profile must stop the run before it writes
+    a nonsense family into results.jsonl.
     """
 
     global _PROF
@@ -122,7 +130,31 @@ def load_profile():
         pattern = re.compile(r["pattern"])
         rows.append({"name": name, "families": fams, "pattern": pattern})
 
-    _PROF = (families, excludes, rows)
+    banners = []
+    for b in data["banners"]:
+        name = b["name"]
+        fams = b["families"]
+
+        # Every family a row claims must be in the vocabulary -- a typo here would
+        # otherwise surface as an unknown family in results.jsonl.
+        bad = [f for f in fams if f not in families]
+        if bad:
+            raise ValueError(f"profile.toml banner row {name!r}: unknown families {bad}")
+
+        # A banner row always names a family: there are no marker rows (ruling 22,
+        # 14 Oct). An empty list is a damaged row, not a print-only row.
+        if not fams:
+            raise ValueError(f"profile.toml banner row {name!r}: families is empty")
+
+        # The anchor is what Memory.findBytes searches for, so it must be bytes.
+        # ASCII on purpose: a non-ASCII anchor raises UnicodeEncodeError here, which
+        # is the stop we want -- no request name OpenSSL accepts is outside ASCII.
+        anchor = b["anchor"].encode("ascii")
+
+        pattern = re.compile(b["pattern"])
+        banners.append({"name": name, "families": fams, "anchor": anchor, "pattern": pattern})
+
+    _PROF = (families, excludes, rows, banners)
     return _PROF
 
 def scan(prog, pattern):
@@ -221,7 +253,7 @@ def function_id(prog, shift):
     constants(). Reads profile.toml only. Counts go to stdout; the claim records presence.
     """
 
-    families, excludes, rows = load_profile()
+    families, excludes, rows, _ = load_profile()
     fm = prog.getFunctionManager()
     sigs_by_family = {f: set() for f in families}
     hits_by_family = {f: [] for f in families}
@@ -298,11 +330,121 @@ def function_id(prog, shift):
     return claims
 
 def banners(prog, shift):
-    """Version-banner channel -- not yet written. Will use scan() on the banner string
-    and attach to every family claim (the §9 example's `version_banner`); how a
-    no-family marker attaches is the ruling for that sitting."""
-    return []
+    """Banner channel: one claim per family whose algorithm-request string is in memory.
 
+    A program asks OpenSSL for an algorithm by name: EVP_MD_fetch(NULL, "SHA2-256", NULL),
+    EVP_PKEY_CTX_new_from_name(NULL, "RSA", NULL). That name is a string in the program's
+    own .rodata. It survives strip and optimization, and it is there on dynamic rows too,
+    where the library is not. The rows are profile.toml's [[banners]]: an anchor to search
+    for and a regex to confirm the match (rulings 21-23, 14 Oct).
+
+    A hit counts only if:
+      1. it is in a loaded block -- never the symbol table (same rule as FID ruling 1);
+      2. it starts a string -- the byte before it is NUL, or something references the
+         address (the fetch call does; the NUL test alone misses aes128_cbc, where a
+         binary array ends in a printable byte right before the literal);
+      3. the text from the hit to the NUL matches the row's regex -- the `$` rejects
+         the provider's alias strings and the tails of longer strings.
+
+    On a static row the library has its own copies of these names, so this channel claims
+    every family the library has strings for, like constants() does. It does not try to
+    tell the program's copy from the library's: every hit goes into `where`, and
+    reachability labels each one. The per-hit print shows the referring function so the
+    log can see the split by eye until then.
+
+    Silent, by design, on code that picks algorithms by function (EVP_sha256()) or by
+    integer constant (mbedTLS, PSA); the other channels carry those. Matches the canonical
+    spelling only (OpenSSL itself is case-insensitive). The library's own marker strings
+    (OpenSSL Default Provider, the ERR names) are not rows (ruling 22).
+
+    `signals`: banner:<matched text>, once per distinct text per family. `where`: one
+    address per hit. `shift` accepted and unused; `excludes` never applied here. Reads
+    profile.toml only. Counts go to stdout; the claim records presence.
+    """
+    from ghidra.program.model.mem import MemoryAccessException
+    _, _, _, rows = load_profile()                                  # only the banner rows
+    families = load_signatures()[0]                                 # the vocabulary fixes the output order
+    mem = prog.getMemory()
+    rm = prog.getReferenceManager()                                 # who references an address: the string-start test, and the print
+    fm = prog.getFunctionManager()                                  # which function a reference comes from, for the print
+    sigs_by_family = {f: set() for f in families}                   # family -> {"banner:<text>"}; a set dedups repeated literals
+    hits_by_family = {f: [] for f in families}                      # family -> list of hit addresses; built in vocabulary order
+    base = mem.getMinAddress()                                      # scan() returns ints; base.getNewAddress(int) makes them Addresses
+
+    for r in rows:                                                  # one pass per banner row, in file order
+        raw = scan(prog, r["anchor"])                               # every address where the anchor bytes occur
+        kept = []                                                   # (addr, text, gate, referrer) for hits that pass all three rules
+        for off in raw:
+            addr = base.getNewAddress(off)                          # int -> Address in the same space
+            block = mem.getBlock(addr)                              # the memory block holding this address
+            if block is None or not block.isLoaded():               # rule 1: never the symbol table
+                continue
+
+            # rule 2: the hit must start a string
+            if off == block.getStart().getOffset():                 # first byte of the block counts as a start
+                gate = "block"
+            elif (mem.getByte(addr.subtract(1)) & 0xff) == 0:       # the byte before it is NUL
+                gate = "nul"
+            elif rm.getReferencesTo(addr).hasNext():                # or something points at this exact address (the fetch call's lea)
+                gate = "ref"
+            else:
+                continue                                            # mid-string: ECDH's "DH", RSA-SHA2-256's "SHA2-256"
+
+            # read the string from the hit to its NUL (cap 128)
+            buf = []
+            try:
+                for i in range(128):
+                    bval = mem.getByte(addr.add(i)) & 0xff       # Java bytes are signed; mask to 0..255
+                    if bval == 0:
+                        break
+                    buf.append(bval)
+            except MemoryAccessException:                        # ran off the end of the block: treat as end of string
+                pass
+            text = bytes(buf).decode("ascii", "replace")
+
+            # rule 3: the whole string must match the row's regex
+            m = r["pattern"].match(text)
+            if m is None:                                        # anchor found, but not a request name (e.g. RSA:rsaEncryption:...)
+                continue
+
+            # who references this address -- for the print only; reachability does the real work later
+            refs = rm.getReferencesTo(addr)
+            if refs.hasNext():
+                fn = fm.getFunctionContaining(refs.next().getFromAddress())
+                who = fn.getName() if fn is not None else "data"
+            else:
+                who = "none"
+
+            kept.append((addr, m.group(0), gate, who))
+
+        # referrer tally: how many kept hits are pointed at by code, by a data table, or by nothing.
+        # On a static row this is the number that matters (the library's copies are mostly data/none);
+        # the per-hit lines below are for dynamic rows and spot checks, so they are capped.
+        tally = {"function": 0, "data": 0, "none": 0}
+        for _, _, _, who in kept:
+            tally["function" if who not in ("data", "none") else who] += 1
+        print(f"  {r['name']:32} {len(raw)} anchor hits, {len(kept)} kept {tally}, texts {sorted(set(k[1] for k in kept))}")
+        for addr, text, gate, who in kept[:16]:                  # one line per kept hit, first 16: the by-eye preview of reachability
+            print(f"    {addr.getOffset():#x} {text!r:16} via {gate:5} ref from {who}")
+        if len(kept) > 16:
+            print(f"    ... and {len(kept) - 16} more")
+
+        for fam in r["families"]:                                # record the evidence for the row's family
+            for addr, text, _, _ in kept:
+                sigs_by_family[fam].add(f"banner:{text}")        # once per distinct text
+                hits_by_family[fam].append(f"{addr.getOffset():#x}")   # every address, for reachability
+
+    claims = []
+    for fam in families:                                         # vocabulary order, as constants()
+        if not sigs_by_family[fam]:                              # no request string for this family, no claim
+            continue
+        claims.append({
+            "family":  fam,
+            "params":  {},                                       # the key size in a name is Table 5's question, not this channel's
+            "signals": sorted(sigs_by_family[fam]),              # sorted so the row is deterministic
+            "where":   hits_by_family[fam],                      # internal; run_all strips it
+        })
+    return claims
 
 def reachability(prog, shift, claims):
     """Reachability channel -- not yet written. Runs last over the merged claims: for
