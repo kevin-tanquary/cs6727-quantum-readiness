@@ -21,6 +21,7 @@ No Ghidra import at module level: the TOML loading is checkable without a JVM.
 
 import os
 import re
+import struct
 import tomllib
 
 SIGNATURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "signatures.toml")
@@ -29,6 +30,9 @@ _SIGS = None     # cache: (families, rows) after the first load; the harness loo
 
 PROFILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "profile.toml")
 _PROF = None     # cache: (families, excludes, rows, banners); same reason as _SIGS
+
+BACK_WINDOW = 2048   # ruling 29: how far back (bytes) to look for a table's start when a
+                     # constant was matched mid-table; the largest signature table is 2 KiB
 
 def load_signatures():
     """Read detector/signatures.toml once and return (families, rows).
@@ -446,12 +450,247 @@ def banners(prog, shift):
         })
     return claims
 
+def find_main(prog, shift):
+    """Piece 1 (ruling 28): the function every walk starts from.
+
+    A stripped row has no `main` symbol, so main is found from the ELF header: e_entry
+    is _start, and _start loads exactly one code pointer -- main -- before its one call
+    (measured 15 Oct, sha256_digest C2). e_entry is a linked address, so this is the
+    first use of `shift`; the rebased value must be in Ghidra's own entry set, or the
+    run stops. Returns the Function at main. Stops on a wrong shift, an entry shape
+    with other than one code pointer, or no function starting at main.
+    """
+    fm = prog.getFunctionManager()              # Ghidra's list of functions in this binary
+    mem = prog.getMemory()                      # Ghidra's view of the binary's memory
+    base = mem.getMinAddress()                  # any Ghidra address; used to turn a plain int into an Address
+
+    # Step 1: read the entry point from the file itself, not from Ghidra
+    path = str(prog.getExecutablePath())                    # where the binary came from on disk
+    with open(path, "rb") as f_hand:                        # open it as raw bytes
+        hdr = f_hand.read(64)                               # the ELF header is the first 64 bytes
+    if hdr[:4] != b"\x7fELF" or hdr[4] != 2:                # magic bytes, then "2" = 64-bit
+        raise RuntimeError(f"{path}: not a 64-bit ELF")     # wrong kind of file: stop
+    e_entry, = struct.unpack_from("<Q", hdr, 24)            # the entry address: 8 bytes, little-endian, at offset 24
+
+    # Step 2: convert the file's address into Ghidra's address
+    # The file says "entry is at 0x10d0"; Ghidra loaded the file at 0x100000, so Ghidra
+    # calls that same spot 0x1010d0. `shift` is that difference, computed by the harness.
+    entry_off = e_entry + shift            # file address -> Ghidra address (as an int)
+    entry = base.getNewAddress(entry_off)  # the same thing as a Ghidra Address object
+
+    # Step 3: check the conversion against Ghidra's own list of entry points
+    entries = [a.getOffset() for a in prog.getSymbolTable().getExternalEntryPointIterator()]                                            # Ghidra's entry points, as ints
+    print(f"  {'entry e_entry':32} {e_entry:#x} + shift {shift:#x} = {entry_off:#x}  ghidra entry set {len(entries)} members, contains entry: {entry_off in entries}")
+    if entry_off not in entries:                                                                                                        # our converted address must be one of them
+        raise RuntimeError(f"rebased e_entry {entry_off:#x} not in Ghidra's entry set {entries} -- shift is wrong")
+
+    # Step 4: look inside the entry function (_start) for the one pointer to code it loads
+    start_fn = fm.getFunctionAt(entry)                                          # the function that begins exactly at the entry address
+    if start_fn is None:                                                        # Ghidra made no function there
+        raise RuntimeError(f"no function at entry {entry_off:#x}")
+    candidates = []                                                             # code addresses _start points at before its first call
+    for instr in prog.getListing().getInstructions(start_fn.getBody(), True):   # each instruction of _start, in order
+        if instr.getFlowType().isCall():                                        # reached the call to __libc_start_main
+            break                                                               # main is loaded before it, so stop here
+        for ref in instr.getReferencesFrom():                                   # every address this instruction points at
+            to = ref.getToAddress()                                             # the target address
+            blk = mem.getBlock(to)                                              # the memory region holding that target
+            if blk is not None and blk.isExecute():                             # keep it only if the target is code, not data
+                candidates.append(to)
+    print(f"  {'entry code pointers':32} {[f'{c.getOffset():#x}' for c in candidates]}  from {start_fn.getName()}")
+    if len(candidates) != 1:                                                    # glibc's _start loads exactly one: main
+        raise RuntimeError(f"expected one code pointer in _start, found {len(candidates)} -- not the glibc entry shape")
+
+    # Step 5: the function at that pointer is main
+    main_fn = fm.getFunctionAt(candidates[0])             # the function that begins exactly at the pointer
+    if main_fn is None:                                   # Ghidra has no function starting there
+        holder = fm.getFunctionContaining(candidates[0])  # see which function, if any, covers that address
+        raise RuntimeError(f"no function starts at {candidates[0]}; containing function is "
+                           f"{holder.getName() if holder else None} -- Ghidra mis-started main")
+
+    # Step 6: if the binary still has a `main` symbol (unstripped), say whether it agrees
+    syms = list(prog.getSymbolTable().getSymbols("main"))   # symbols named main; none on a stripped binary
+    if syms:                                                # unstripped: compare
+        agree = syms[0].getAddress().equals(candidates[0])  # same address as the one we computed?
+        print(f"  {'main':32} {main_fn.getName()} at {candidates[0]}  symbol main at {syms[0].getAddress()}  {'agree' if agree else 'DISAGREE'}")
+    else:                                                   # stripped: nothing to compare against
+        print(f"  {'main':32} {main_fn.getName()} at {candidates[0]}  (no main symbol on this row)")
+    return main_fn                                          # the starting point for every reachability walk
+
+def direct_closure(prog, main_fn):
+    """Piece 2 (ruling 26): the lower bound D -- every function reachable from main by
+    following ordinary calls only. A call whose target is only known at run time
+    (`call *reg`, `call *[mem]`) cannot be followed; those are counted, not followed,
+    and the count is the measurement. Thunks (PLT stubs, the loader's EXTERNAL-block
+    slots) are walked through but never counted: their one instruction is the loader's
+    indirection, not the program's. Returns (D, direct_calls, computed_calls, parent):
+    D a set of entry-point offsets, parent the who-reached-whom map the chain print
+    follows back to main.
+    """
+    from ghidra.util.task import TaskMonitor        # Ghidra import inside the function, as scan() does
+    listing = prog.getListing()                     # Ghidra's instruction-by-instruction view of the code
+
+    seen = {main_fn.getEntryPoint().getOffset()}    # functions already reached, keyed on their start address (an int)
+    parent = {}                                     # callee start -> start of the function that first reached it; main has no entry (the chain print's breadcrumbs)
+    names = [main_fn.getName()]                     # the same functions by name, for the print
+    work = [main_fn]                                # functions still to look inside
+    direct = 0                                      # call instructions whose target Ghidra knows
+    computed = 0                                    # call instructions whose target is only known at run time
+
+    while work:                                     # breadth-first search: take one function at a time, add what it calls
+        fn = work.pop(0)
+        if not fn.isThunk():
+            for instr in listing.getInstructions(fn.getBody(), True):    # each instruction in this function, in order
+                ft = instr.getFlowType()                                 # get flow type of the instruction (i.e. call)
+                if not ft.isCall():                                      # if not a call, continue
+                    continue
+                if ft.isComputed():                                      # if a call, is it a call through a register or pointer
+                    computed += 1                                        # counted -- there is nowhere to follow it to (only known at run time)
+                else:                                                    # a call to a fixed address
+                    direct += 1
+
+        for callee in fn.getCalledFunctions(TaskMonitor.DUMMY):                                                   # iterate through the list of functions called by fn
+            off = callee.getEntryPoint().getOffset()                                                              # the callee's start address
+            if off in seen:                                                                                       # already in D (set of functions the program can reach from `main`)
+                continue
+            seen.add(off)                                                                                         # add off to D
+            parent[off] = fn.getEntryPoint().getOffset()                                                          # remember who got here first: the path back to main
+            names.append(callee.getName() + ("@" if callee.isThunk() else "!" if callee.isExternal() else ""))    # @ = PLT stub, ! = external
+            work.append(callee)                                                                                   # look inside the added function later
+
+    print(f"  {'D direct closure from main':32} {len(seen)} functions, {direct} direct call sites, {computed} computed call sites")
+    print(f"    {names[:25]}{' ...' if len(names) > 25 else ''}")   # the first 25 names: all of them on a dynamic row
+    return seen, direct, computed, parent
+
+def hosts(prog, addr):
+    """Piece 3 (rulings 24, 25): which functions use the bytes at `addr`.
+
+    The walk in piece 2 is a list of functions; evidence is an address. This turns
+    the address into the function(s) whose code touches it. Only an instruction
+    counts as a user -- a pointer sitting in a data table does not (ruling 24). A
+    constant matched in the middle of a table has no pointer at it, because code
+    points at the table's first byte, so the search walks back to find that byte
+    (ruling 25). Returns (set of host entry-point offsets, note); note is one of
+    "in", "ref", "back:<bytes>", "none".
+    """
+    fm = prog.getFunctionManager()                         # Ghidra's list of functions
+    rm = prog.getReferenceManager()                        # Ghidra's record of "what points at what"
+    listing = prog.getListing()                            # Ghidra's instruction-by-instruction view
+    mem = prog.getMemory()                                 # Ghidra's view of memory, for block bounds
+
+    # Step 1: is the address inside a function? (a FID match: the address is the function itself)
+    fn = fm.getFunctionContaining(addr)                  # the function covering this address, or None
+    if fn is not None:                                   # the address exists inside a function in prog
+        return {fn.getEntryPoint().getOffset()}, "in"    # return the entry point to the function that addr is in
+
+    def code_hosts(at):
+        """Functions with an instruction that points at `at`. Pointers from data are ignored."""
+        found = set()                                           # host entry points, as ints
+        for ref in rm.getReferencesTo(at):                      # iterate through references Ghidra recorded as pointing to `at`
+            frm = ref.getFromAddress()                          # location of the reference
+            if listing.getInstructionContaining(frm) is None:   # if the reference is not inside an instruction: a data pointer, skip
+                continue
+            holder = fm.getFunctionContaining(frm)              # the function that the instruction belongs to
+            if holder is not None:                              # instruction outside any function: nothing to credit
+                found.add(holder.getEntryPoint().getOffset())
+        return found
+
+    # Step 2: does an instruction point straight at it? (a request string: the fetch call's lea)
+    direct = code_hosts(addr)
+    if direct:
+        return direct, "ref"
+
+    # Step 3: nothing points at it -- maybe it is mid-table. Walk back to the nearest
+    #         earlier address an instruction does point at, within the window and the block.
+    block = mem.getBlock(addr)                                                      # retrieve the memory block containing the address
+    if block is not None and addr.getOffset() > block.getStart().getOffset():       # if the address exists within the block
+        lo_off = max(block.getStart().getOffset(), addr.getOffset() - BACK_WINDOW)  # floor: block start or 2 KiB back
+        for earlier in rm.getReferenceDestinationIterator(addr.subtract(1), False): # referenced addresses, starting one byte before the hit, going backward
+            if earlier.getOffset() < lo_off:                                        # walked past the window: give up
+                break
+            back = code_hosts(earlier)                                              # does an instruction point to this address
+            if back:                                                                # an instruction points to this address -> treat as table start
+                return back, f"back:{addr.getOffset() - earlier.getOffset()}"       # the note records how far back
+            # no: a data-only reference between the hit and the table start; keep walking
+
+    # Step 4: no instruction anywhere uses these bytes
+    return set(), "none"
+
+def label_address(host_set, D):
+    """Piece 4 (ruling 26): one of three answers for one address.
+
+    reachable        -- a function that uses these bytes is in D (main gets there by
+                        ordinary calls)
+    blocked_indirect -- some function uses these bytes, but none of them is in D: the
+                        only way there runs through a call Ghidra could not follow
+    not_reachable    -- no instruction anywhere uses these bytes
+    """
+    if host_set & D:               # at least one user is in D
+        label = "reachable"
+    elif host_set:                 # users exist, but none in D
+        label = "blocked_indirect"
+    else:                          # no users at all
+        label = "not_reachable"
+    assert label != "reachable" or (host_set & D), "reachable without a host in D"
+    return label
+
 def reachability(prog, shift, claims):
-    """Reachability channel -- not yet written. Runs last over the merged claims: for
-    each `where` address, the containing function if it is inside one, else every
-    function referencing it; tests for a path from main; appends
-    reachability:<reachable|not_reachable|blocked_indirect> to `signals`. First
-    consumer of `shift` (the open rebase box). Pass-through until then."""
+    """Reachability channel (rulings 24-28): can main reach the code that uses each
+    piece of evidence? Finds main from the ELF entry point (the first use of `shift`),
+    walks every ordinary call from it to build D, resolves each `where` address to the
+    functions whose instructions use it, and labels each address reachable (a host is
+    in D), blocked_indirect (hosted, but only behind a call Ghidra could not follow) or
+    not_reachable (no instruction uses it). Appends reachability:<label> to `signals`:
+    `reachable` once per distinct host as reachability:reachable:<host> (ruling 31;
+    `main` spelled literally), the other two bare, once per claim. Runs last, over the
+    merged claims.
+    """
+    main_fn = find_main(prog, shift)
+    D, n_direct, n_computed, parent = direct_closure(prog, main_fn)
+    main_off = main_fn.getEntryPoint().getOffset()          # where every chain ends
+    chained = set()                                         # hosts whose chain has already been printed
+    fm = prog.getFunctionManager()                          # to turn a host's address back into a name, for the print
+    base = prog.getMemory().getMinAddress()                 # any Ghidra address; turns an int into an Address
+    labels = {}                                             # family -> list of labels, one per address (piece 5 reads this)
+
+    def chain(off):
+        """Names from a function in D back up to main, following who-reached-whom."""
+        out = []                                                            # the chain of names, host first
+        while off != main_off:                                              # walk until main
+            out.append(fm.getFunctionAt(base.getNewAddress(off)).getName()) # the functions name
+            off = parent[off]                                               # step to the function's parent function (the function that reached it)
+        out.append(main_fn.getName())                                       # append main last
+        return out
+
+    for c in claims:                                        # one claim per family
+        fam = c["family"]                                   # the family this claim is about
+        labels[fam] = []                                    # its labels start empty
+        reach_hosts = set()                                 # the functions in D that earned a `reachable` for this claim
+        shown = 0                                           # how many addresses printed so far for this claim
+        for hx in c["where"]:                               # every evidence address, as a hex string
+            addr = base.getNewAddress(int(hx, 16))          # hex string -> int -> Ghidra Address
+            host_set, note = hosts(prog, addr)              # piece 3: who uses these bytes, and how that was found
+            lab = label_address(host_set, D)                # piece 4: the answer for this address
+            labels[fam].append(lab)                         # kept for piece 5
+            if lab == "reachable":
+                reach_hosts |= host_set & D                 # remember who reached it
+            if lab == "reachable" or shown < 4:             # print every reachable address, and the first few of the rest
+                who = [fm.getFunctionAt(base.getNewAddress(h)).getName() for h in sorted(host_set)][:3]   # up to three host names
+                print(f"    {fam:10} {hx:>10} {note:12} {lab:16} {who}")
+                if lab == "reachable":                                                                    # show how main gets to the host
+                    for h in sorted(host_set & D):                                                        # the host(s) that are in D
+                        if h != main_off and h not in chained:                                            # main itself needs no chain; each host printed once
+                            chained.add(h)
+                            print(f"      {' <- '.join(chain(h))}")
+                shown += 1
+        tally = {k: labels[fam].count(k) for k in ("reachable", "blocked_indirect", "not_reachable")}   # how many of each
+        print(f"  {'reach ' + fam:32} {tally}")
+        for h in sorted(reach_hosts):                                                                   # one entry per host, in address order
+            host = "main" if h == main_off else fm.getFunctionAt(base.getNewAddress(h)).getName()       # main spelled literally: on a stripped row its Ghidra name is FUN_...
+            c["signals"].append(f"reachability:reachable:{host}")
+        for k in ("blocked_indirect", "not_reachable"):
+            if tally[k]:
+                c["signals"].append(f"reachability:{k}")
     return claims
 
 def run_all(prog, shift):
