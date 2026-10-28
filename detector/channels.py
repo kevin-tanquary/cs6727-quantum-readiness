@@ -960,8 +960,12 @@ def reachability(prog, shift, claims):
 
     Pass 1 finds main from the ELF entry point (the first use of `shift`), walks every
     ordinary call from it to build D, and resolves every `where` address to the
-    functions whose instructions use it (hosts). The strings main alone points at are
-    the program's requests (ruling 33). Resolution then does the provider's lookup on
+    functions whose instructions use it (hosts). The strings an instruction in main
+    points at are the program's requests (ruling 33, relaxed 28 Oct: main among the
+    hosts, not the only host -- from -O1 up the compiler emits literals as mergeable
+    strings and the linker folds the program's copy with the library's identical ones,
+    so the string gains library co-hosts; a library-only string still never seeds,
+    because main never points at one). Resolution then does the provider's lookup on
     the file for each request: record (piece 7), dispatch table (piece 8), and a second
     walk D'(request) from the dispatch functions (piece 9). Between the two, routing
     (piece 12, rulings 35-36): each entry's table is read for the operation number the
@@ -1009,7 +1013,7 @@ def reachability(prog, shift, claims):
 
     # ---- Pass 1: host every address; collect the seeds ---------------------------------
     hosted = {}                                                          # family -> list of (hex address, host set, note); labelled in pass 2
-    seeds = []                                                           # request texts main alone uses, in first-seen order, each once
+    seeds = []                                                           # request texts main points at, in first-seen order, each once
     for c in claims:                                                     # one claim per family
         fam = c["family"]                                                # the family this claim is about
         hosted[fam] = []                                                 # its hosted addresses start empty
@@ -1017,7 +1021,7 @@ def reachability(prog, shift, claims):
             addr = base.getNewAddress(int(hx, 16))                       # hex string -> int -> Ghidra Address
             host_set, note = hosts(prog, addr)                           # piece 3: who uses these bytes, and how that was found
             hosted[fam].append((hx, host_set, note))                     # kept for pass 2
-            if note == "ref" and host_set == {main_off}:                 # an instruction in main, and only main, points at it: a request (ruling 33)
+            if note == "ref" and main_off in host_set:                   # an instruction in main points at it, whatever else does: a request (ruling 33 as relaxed 28 Oct)
                 req = cstring(mem, addr)                                 # the request text
                 if req and req not in seeds:                             # keep each text once
                     seeds.append(req)
