@@ -2,8 +2,9 @@
 #
 # Per-library data the detector reads beside detector/signatures.toml (tables doc §9:
 # "constant signatures in a data file and banner regexes in a library profile").
-# Two tables: `function_names`, the FID channel's name -> family translation, and
-# `banners`, the banner channel's request-name rows -- each described above its rows.
+# Three tables: `function_names`, the FID channel's name -> family translation,
+# `banners`, the banner channel's request-name rows, and `api_operations`, the
+# reachability channel's routing table -- each described above its rows.
 # The detector reads this file and signatures.toml, nothing else -- never the
 # manifest, never corpus/generator.toml. `exclude` applies to function_names only.
 #
@@ -158,3 +159,94 @@ families = ["DES"]
 anchor   = "DES-"
 pattern  = '^DES-(?!EDE)[A-Z]+$'
 notes    = "des_ecb C2: DES-ECB 1. Every DES-EDE* name is excluded here by the lookahead and lands on req-tdea. DES-CBC, DES-CFB, DES-OFB, DES-CDMF found as library copies on sha256_digest C4 (15 Oct)."
+
+# api_operations: what each OpenSSL API call means in the provider's own numbering.
+# A program never names an operation; it calls EVP_PKEY_keygen, and the library
+# answers that call from its key-management table (operation 10, core_dispatch.h).
+# The reachability channel lists the functions main calls directly, names them (the
+# FID label on a static row, the import name on a dynamic row), runs each name
+# through `pattern` with re.search, and takes the union of `operations`. A request
+# string's algorithm entries are then kept only if their table's operation is in
+# that set -- or if the table's operation cannot be read, which is kept and printed.
+# `role` is the tables doc §9 word for the print; it is never written to a row.
+# Without this table the "RSA" request resolves to every table that names RSA:
+# key management, signature, asymmetric cipher, KEM, and the encoders and decoders
+# of two providers -- 46 entries on rsa_keygen C4 (21 Oct) for a program that uses one.
+#
+# Measured 21 Oct 2026 (T) on the fifteen program sources. Every asymmetric program
+# generates its own key, so operation 10 is on all eight and discriminates nothing;
+# the second call does. EVP_PKEY_CTX_new_from_name counts as key management on its
+# own (it is the fetch of the key type). EVP_DigestSignInit_ex carries 12 and 1: it
+# fetches the digest by the name the program passes, which is how rsa_sign_pss gets
+# its SHA-2 digest entry resolved as well as its signature one. Names that mean no
+# operation (EVP_PKEY_is_a, EVP_MD_is_a, the getters, the frees) are simply absent.
+
+[[api_operations]]
+name       = "md-fetch"
+pattern    = '^EVP_MD_fetch$'
+operations = [1]
+role       = "digest"
+notes      = "7 programs: every digest, HMAC and signature program fetches its digest by name."
+
+[[api_operations]]
+name       = "md-digest"
+pattern    = '^EVP_Digest$'
+operations = [1]
+role       = "digest"
+notes      = "sha256_digest, composite_tls: the one-shot digest call."
+
+[[api_operations]]
+name       = "cipher-fetch"
+pattern    = '^EVP_CIPHER_fetch$'
+operations = [2]
+role       = "encrypt"
+notes      = "aes128_cbc, aes256_gcm, des_ecb, tdes_cbc, composite_tls."
+
+[[api_operations]]
+name       = "cipher-init"
+pattern    = '^EVP_(Encrypt|Decrypt)Init_ex2$'
+operations = [2]
+role       = "encrypt"
+notes      = "Same five programs; the init that binds the fetched cipher to a context."
+
+[[api_operations]]
+name       = "mac-fetch"
+pattern    = '^EVP_MAC_(fetch|init)$'
+operations = [3]
+role       = "mac"
+notes      = "hmac_sha512."
+
+[[api_operations]]
+name       = "pkey-new"
+pattern    = '^EVP_PKEY_CTX_new_from_name$'
+operations = [10]
+role       = "keygen"
+notes      = "All eight asymmetric programs: the fetch of the key type, counted as key management on its own."
+
+[[api_operations]]
+name       = "pkey-keygen"
+pattern    = '^EVP_PKEY_(keygen_init|keygen|paramgen_init|paramgen|pairwise_check)$'
+operations = [10]
+role       = "keygen"
+notes      = "All eight asymmetric programs; dhparam_gen through paramgen_init. Discriminates nothing on its own -- the second call does."
+
+[[api_operations]]
+name       = "pkey-sign"
+pattern    = '^EVP_Digest(Sign|Verify)Init_ex$'
+operations = [12, 1]
+role       = "sign"
+notes      = "rsa_sign_pss, ecdsa_sign, composite_tls. Carries 1 as well as 12: the call fetches the digest by the name the program passes."
+
+[[api_operations]]
+name       = "pkey-derive"
+pattern    = '^EVP_PKEY_derive_init_ex$'
+operations = [11]
+role       = "agree"
+notes      = "dh_agree, ecdh_agree, composite_tls."
+
+[[api_operations]]
+name       = "pkey-encrypt"
+pattern    = '^EVP_PKEY_(encrypt|decrypt)_init_ex$'
+operations = [13]
+role       = "encrypt"
+notes      = "rsa_encrypt_oaep."

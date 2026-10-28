@@ -29,10 +29,13 @@ _SIGS = None     # cache: (families, rows) after the first load; the harness loo
                  # many binaries in one process, and the file never changes mid-run
 
 PROFILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "profile.toml")
-_PROF = None     # cache: (families, excludes, rows, banners); same reason as _SIGS
+_PROF = None     # cache: (families, excludes, rows, banners, api_ops); same reason as _SIGS
 
 BACK_WINDOW = 2048   # ruling 29: how far back (bytes) to look for a table's start when a
                      # constant was matched mid-table; the largest signature table is 2 KiB
+
+OPERATIONS = {1, 2, 3, 4, 5, 10, 11, 12, 13, 14, 15, 20, 21, 22}   # the operation numbers core_dispatch.h defines (C1): digest 1 ... store 22; a profile row naming any other number is a typo
+ROLES = ("digest", "encrypt", "mac", "keygen", "sign", "agree")    # the role words the tables doc §9 allows; printed by piece 12, never written to a row
 
 def load_signatures():
     """Read detector/signatures.toml once and return (families, rows).
@@ -80,7 +83,8 @@ def load_signatures():
     return _SIGS
 
 def load_profile():
-    """Read detector/profile.toml once and return (families, excludes, rows, banners).
+    """Read detector/profile.toml once and return (families, excludes, rows, banners,
+    api_ops).
 
     Two lookups live in this file. FID hands the channel a function name (RSA_sign);
     the results row needs a family (RSA): `rows` is that translation -- the six regex
@@ -100,6 +104,13 @@ def load_profile():
                 anchor (bytes -- what Memory.findBytes searches for), pattern
                 (compiled, applied with re.match to the NUL-terminated text found at
                 an anchor hit; the `$` is what rejects the provider's alias strings).
+    api_ops  -- one dict per [[api_operations]] entry (piece 12, ruling 36): name,
+                pattern (compiled, applied with re.search to the name of a function
+                main calls -- the anchors are part of the pattern), operations (a
+                non-empty list of ints from OPERATIONS), role (one of ROLES). The ten
+                rows measured 21 Oct on the fifteen sources: what each API call means
+                in the provider's numbering, so routing can keep only the tables the
+                program asks for.
 
     Each pattern is compiled once here, not once per name or per hit. `notes` is
     read and ignored, as `form` is in the signatures loader. A bad row raises -- an
@@ -158,7 +169,30 @@ def load_profile():
         pattern = re.compile(b["pattern"])
         banners.append({"name": name, "families": fams, "anchor": anchor, "pattern": pattern})
 
-    _PROF = (families, excludes, rows, banners)
+    api_ops = []                        # the [[api_operations]] rows, one dict each
+    for a in data["api_operations"]:    # each row as written in profile.toml
+        name = a["name"]                # the row's short name, for error messages
+        operations = a["operations"]    # the operation numbers this API call implies
+        role = a["role"]                # the role word for the print
+
+        # Every operation number must be one core_dispatch.h defines (C1). A number
+        # outside the set would make routing drop every table, silently.
+        bad = [o for o in operations if o not in OPERATIONS]                                         # numbers not in the allowed set
+        if bad:                                                                                      # at least one
+            raise ValueError(f"profile.toml api_operations row {name!r}: unknown operations {bad}")
+
+        # A row with no operations routes nothing: a damaged row, not a print-only row.
+        if not operations:                                                                           # empty list
+            raise ValueError(f"profile.toml api_operations row {name!r}: operations is empty")
+
+        # The role is a §9 word; anything else is a typo that would reach the log.
+        if role not in ROLES:                                                                        # not one of the six
+            raise ValueError(f"profile.toml api_operations row {name!r}: unknown role {role!r}")
+
+        pattern = re.compile(a["pattern"])                                                          # compiled once here; a bad regex raises here, not per callee
+        api_ops.append({"name": name, "pattern": pattern, "operations": operations, "role": role})   # notes is read and ignored, as elsewhere
+
+    _PROF = (families, excludes, rows, banners, api_ops)
     return _PROF
 
 def scan(prog, pattern):
@@ -200,6 +234,7 @@ def constants(prog, shift):
     hits_by_family = {f: [] for f in families}                      # family -> list of hit addresses; built in vocabulary order
     sigs_by_family = {f: [] for f in families}                      # family -> list of "constants:<row name>" signals
 
+    print("=" * 32 + "CONSTANT TABLES" + "=" * 32)
     for r in rows:                                                  # one pass per signature row, in file order
         hits = scan(prog, r["pattern"])                             # every address where this row's bytes occur
         print(f"  {r['name']:32} {len(hits)}")
@@ -257,7 +292,7 @@ def function_id(prog, shift):
     constants(). Reads profile.toml only. Counts go to stdout; the claim records presence.
     """
 
-    families, excludes, rows, _ = load_profile()
+    families, excludes, rows, _, _ = load_profile()
     fm = prog.getFunctionManager()
     sigs_by_family = {f: set() for f in families}
     hits_by_family = {f: [] for f in families}
@@ -273,6 +308,7 @@ def function_id(prog, shift):
     truncated = 0 # bookmarks whose names Ghidra withheld (N names - too many to list; ruling 14)
     orphans = 0 # bookmarks with no function under them (ruling 13)
 
+    print("=" * 32 + "FUNCTION ID" + "=" * 32)
     for bm in prog.getBookmarkManager().getBookmarksIterator("Analysis"):                       # walk every bookmark Ghidra wrote of type `Analysis`
         if str(bm.getCategory()) not in ("Function ID Analyzer", "Function ID Conflict"):       # keep only the two categories
             continue
@@ -317,8 +353,8 @@ def function_id(prog, shift):
     print(f"  {'FID orphan':32} {orphans}")
     for f in families:                                                                                          # one line per family, how many bookmarks hit it
         print(f"  {'FID ' + f:32} {len(hits_by_family[f])}")
-    print(f"  {'FID unmapped':32} {len(unmapped)}  e.g. {sorted(set(n for ns in unmapped for n in ns))[:8]}")   # how many functions had no family, with the first 8 as examples
-    print(f"  {'FID dropped (disagree)':32} {len(dropped)}  e.g. {dropped[:5]}")                                # how many functions couldn't agree on a family, with the first 5 as examples
+    print(f"  {'FID unmapped':32} {len(unmapped)}  (library functions FID recognised whose names carry no family word -- memory, error and I/O code; not evidence)")   # how many functions had no family
+    print(f"  {'FID dropped (disagree)':32} {len(dropped)}  (one body FID matched to several names that point to different families -- evidence for none)")            # how many functions couldn't agree on a family
     print(f"  {'FID libraries seen':32} {sorted(libraries, key=str)}")                                          # the libraries seen
     
     claims = []
@@ -366,7 +402,7 @@ def banners(prog, shift):
     profile.toml only. Counts go to stdout; the claim records presence.
     """
     from ghidra.program.model.mem import MemoryAccessException
-    _, _, _, rows = load_profile()                                  # only the banner rows
+    _, _, _, rows, _ = load_profile()                                  # only the banner rows
     families = load_signatures()[0]                                 # the vocabulary fixes the output order
     mem = prog.getMemory()
     rm = prog.getReferenceManager()                                 # who references an address: the string-start test, and the print
@@ -375,6 +411,7 @@ def banners(prog, shift):
     hits_by_family = {f: [] for f in families}                      # family -> list of hit addresses; built in vocabulary order
     base = mem.getMinAddress()                                      # scan() returns ints; base.getNewAddress(int) makes them Addresses
 
+    print("=" * 32 + "BANNERS" + "=" * 32)
     for r in rows:                                                  # one pass per banner row, in file order
         raw = scan(prog, r["anchor"])                               # every address where the anchor bytes occur
         kept = []                                                   # (addr, text, gate, referrer) for hits that pass all three rules
@@ -423,15 +460,11 @@ def banners(prog, shift):
 
         # referrer tally: how many kept hits are pointed at by code, by a data table, or by nothing.
         # On a static row this is the number that matters (the library's copies are mostly data/none);
-        # the per-hit lines below are for dynamic rows and spot checks, so they are capped.
+        # the per-hit lines were cut 27 Oct (D7a): the tally and the texts carry what the log cites
         tally = {"function": 0, "data": 0, "none": 0}
         for _, _, _, who in kept:
             tally["function" if who not in ("data", "none") else who] += 1
         print(f"  {r['name']:32} {len(raw)} anchor hits, {len(kept)} kept {tally}, texts {sorted(set(k[1] for k in kept))}")
-        for addr, text, gate, who in kept[:16]:                  # one line per kept hit, first 16: the by-eye preview of reachability
-            print(f"    {addr.getOffset():#x} {text!r:16} via {gate:5} ref from {who}")
-        if len(kept) > 16:
-            print(f"    ... and {len(kept) - 16} more")
 
         for fam in r["families"]:                                # record the evidence for the row's family
             for addr, text, _, _ in kept:
@@ -517,25 +550,31 @@ def find_main(prog, shift):
         print(f"  {'main':32} {main_fn.getName()} at {candidates[0]}  (no main symbol on this row)")
     return main_fn                                          # the starting point for every reachability walk
 
-def direct_closure(prog, main_fn):
-    """Piece 2 (ruling 26): the lower bound D -- every function reachable from main by
-    following ordinary calls only. A call whose target is only known at run time
-    (`call *reg`, `call *[mem]`) cannot be followed; those are counted, not followed,
-    and the count is the measurement. Thunks (PLT stubs, the loader's EXTERNAL-block
-    slots) are walked through but never counted: their one instruction is the loader's
-    indirection, not the program's. Returns (D, direct_calls, computed_calls, parent):
-    D a set of entry-point offsets, parent the who-reached-whom map the chain print
-    follows back to main.
+def direct_closure(prog, seeds, label=None):
+    """Piece 2, changed by piece 9 (rulings 26, 37): the direct-call closure from a set
+    of starting functions. With seeds=[main_fn] and no label this is D, the lower
+    bound from main, exactly as before. With the functions of a request's dispatch
+    table as seeds and the request text as label it is D'(request): everything the
+    implementation reaches by ordinary calls. Walk, counts and thunk rule unchanged.
+    A call whose target is only known at run time is counted, never followed -- inside
+    D' that count is the implementation's own indirect calls, a stated limit.
+    `parent` maps callee start -> start of the function that first reached it; a seed
+    of a D' walk maps to `label` (a string, never an int), the marker piece 11's chain
+    print reads as "end of chain: the dispatch table for <label>". main has no entry.
+    Returns (closure, direct_calls, computed_calls, parent); closure is a set of
+    entry-point offsets.
     """
     from ghidra.util.task import TaskMonitor        # Ghidra import inside the function, as scan() does
     listing = prog.getListing()                     # Ghidra's instruction-by-instruction view of the code
 
-    seen = {main_fn.getEntryPoint().getOffset()}    # functions already reached, keyed on their start address (an int)
-    parent = {}                                     # callee start -> start of the function that first reached it; main has no entry (the chain print's breadcrumbs)
-    names = [main_fn.getName()]                     # the same functions by name, for the print
-    work = [main_fn]                                # functions still to look inside
-    direct = 0                                      # call instructions whose target Ghidra knows
-    computed = 0                                    # call instructions whose target is only known at run time
+    seen = {s.getEntryPoint().getOffset() for s in seeds}    # seed functions already reached, keyed on start address; seed functions can be from main alone for D or the dispatch-table functions for D'
+    parent = {}                                              # callee start -> start of the function that first reached it; main has no entry (the chain print's breadcrumbs)
+    if label is not None:                                    # a D' walk: mark each seed as the end of a chain
+        for s in seeds:                                      # each dispatch-table function
+            parent[s.getEntryPoint().getOffset()] = label    # its "parent" is the request text -- piece 11 prints it as <= "SHA2-256"
+    work = list(seeds)                                       # functions still to look inside
+    direct = 0                                               # call instructions whose target Ghidra knows
+    computed = 0                                             # call instructions whose target is only known at run time
 
     while work:                                     # breadth-first search: take one function at a time, add what it calls
         fn = work.pop(0)
@@ -555,11 +594,10 @@ def direct_closure(prog, main_fn):
                 continue
             seen.add(off)                                                                                         # add off to D
             parent[off] = fn.getEntryPoint().getOffset()                                                          # remember who got here first: the path back to main
-            names.append(callee.getName() + ("@" if callee.isThunk() else "!" if callee.isExternal() else ""))    # @ = PLT stub, ! = external
             work.append(callee)                                                                                   # look inside the added function later
 
-    print(f"  {'D direct closure from main':32} {len(seen)} functions, {direct} direct call sites, {computed} computed call sites")
-    print(f"    {names[:25]}{' ...' if len(names) > 25 else ''}")   # the first 25 names: all of them on a dynamic row
+    what = "D direct closure from main" if label is None else f"D'({label}) from {len(seeds)} seeds"          # the print's first column: which walk this was
+    print(f"  {what:32} {len(seen)} functions, {direct} direct call sites, {computed} computed call sites")   # same numbers as before, under the new heading
     return seen, direct, computed, parent
 
 def hosts(prog, addr):
@@ -616,78 +654,458 @@ def hosts(prog, addr):
     # Step 4: no instruction anywhere uses these bytes
     return set(), "none"
 
-def label_address(host_set, D):
-    """Piece 4 (ruling 26): one of three answers for one address.
+def cstring(mem, addr, cap=256):
+    """Read the text at `addr` up to its NUL (or `cap` bytes)"""
+    from ghidra.program.model.mem import MemoryAccessException    # Ghidra import inside the function, as elsewhere
+    buf = []                                                      # bytes read so far
+    try:
+        for i in range(cap):                                      # at most `cap` bytes
+            bval = mem.getByte(addr.add(i)) & 0xff                # one byte; Java bytes are signed, so mask 0..255
+            if bval == 0:                                         # NUL = end of C string
+                break
+            buf.append(bval)                                      # keep the byte
+    except MemoryAccessException:                                 # ran off the end of memory; treat as end of string
+        pass
+    return bytes(buf).decode("ascii","replace")                   # bytes -> text; a non-ASCII byte becomes U+FFFD
 
-    reachable        -- a function that uses these bytes is in D (main gets there by
-                        ordinary calls)
-    blocked_indirect -- some function uses these bytes, but none of them is in D: the
-                        only way there runs through a call Ghidra could not follow
-    not_reachable    -- no instruction anywhere uses these bytes
+def resolve_request(prog, text):
+    """Piece 7 (rulings 33, 34, 35 first half): the lookup OpenSSL does at run time, done
+    on the file. Given a request string the program holds ("SHA2-256"), find every
+    algorithm entry -- the 32-byte record {names, property, dispatch, description} in a
+    provider table -- whose names string lists the request as one of its colon-separated
+    names, case-insensitively (ruling 34). Returns the entries as Addresses, sorted.
+
+    Six steps: scan for the text; find the whole string each hit sits in (the request may
+    be the second name in "SHA2-256:SHA-256:..."); keep strings where a name equals the
+    request; find every 8-byte word in memory holding the string's address -- read from
+    the file's own data, so identical on a stripped row and its unstripped twin, where
+    Ghidra's data references are not (ruling 24; measured on sha256_digest C3/C4, 21
+    Oct); keep only words that sit in a record whose second word points at a
+    "provider=..." string (the shape of an algorithm entry -- the name-to-type table
+    holds pointers to bare names too, and is not one); dedup. The scan is byte-exact and
+    the compare is case-folded: on this corpus both spellings are canonical, a stated
+    limit. Called by piece 11, once per seed.
     """
-    if host_set & D:               # at least one user is in D
-        label = "reachable"
-    elif host_set:                 # users exist, but none in D
-        label = "blocked_indirect"
-    else:                          # no users at all
-        label = "not_reachable"
-    assert label != "reachable" or (host_set & D), "reachable without a host in D"
-    return label
+    from ghidra.program.model.mem import MemoryAccessException   # Ghidra import inside the function
+    mem = prog.getMemory()                                       # Ghidra's view of the binary's memory
+    base = mem.getMinAddress()                                   # any Ghidra address; turns a plain int into an address
+    want = text.casefold()                                       # the request, lower-cased once, for the compare
+    CAP = 256                                                    # the longest string we will walk, either direction
 
-def reachability(prog, shift, claims):
-    """Reachability channel (rulings 24-28): can main reach the code that uses each
-    piece of evidence? Finds main from the ELF entry point (the first use of `shift`),
-    walks every ordinary call from it to build D, resolves each `where` address to the
-    functions whose instructions use it, and labels each address reachable (a host is
-    in D), blocked_indirect (hosted, but only behind a call Ghidra could not follow) or
-    not_reachable (no instruction uses it). Appends reachability:<label> to `signals`:
-    `reachable` once per distinct host as reachability:reachable:<host> (ruling 31;
-    `main` spelled literally), the other two bare, once per claim. Runs last, over the
-    merged claims.
+    def string_start(addr, block):
+        """Walk back from `addr` to the first byte after the previous NUL (or the block start)."""
+        lo = block.getStart().getOffset()                        # cannot walk past the start of the memory block
+        cur = addr                                               # where we are now
+        for _ in range(CAP):                                     # never more than CAP bytes back
+            if cur.getOffset() <= lo:                            # reached the beginning of the block
+                return cur
+            if (mem.getByte(cur.subtract(1)) & 0xff) == 0:       # the byte before is NUL: `cur` starts the string
+                return cur
+            cur = cur.subtract(1)                                # step one byte back
+        return None                                              # no NUL within CAP: not a string we recognize
+
+    # Steps 1-3: every string in memory that lists `text` as one of its names
+    strings = {}                                                 # string start (int) -> its text; one per string
+    for off in scan(prog, text.encode("ascii")):                 # step 1: every address where the request's bytes occur
+        addr = base.getNewAddress(off)                           # int -> address
+        block = mem.getBlock(addr)                               # the memory block containing the hit
+        if block is None or not block.isLoaded():                # not loaded memory: skip
+            continue
+        start = string_start(addr, block)                        # step 2: the start of the string the hit sits in
+        if start is None or start.getOffset() in strings:        # no start found, or string already seen
+            continue
+        s = cstring(mem, start, CAP)                             # the whole string start to NUL
+        names = [p.casefold() for p in s.split(":")]             # step 3: names = list of lowercase names in the whole string
+        if want not in names:                                    # the requested string is not in names
+            continue
+        strings[start.getOffset()] = s                           # if the requested string is in s, keep it and add it to the dict
+
+    # Steps 4-5: every pointer word to a kept string that sits inside an algorithm entry
+    entries = set()                                             # entry addresses (ints); a set dedups
+    rejected = 0                                                # pointer word that failed the "provider=" shape test
+    for soff in sorted(strings):                                # each kept string, in address order
+        for poff in scan(prog, struct.pack("<Q", soff)):        # step 4: every place the string's address appears as a little-endian 8-byte value -- a pointer to it, read from the file's bytes, not from Ghidra's notes
+            frm = base.getNewAddress(poff)                      # that place, as an Address: a candidate entry's first word
+            try:
+                prop = mem.getLong(frm.add(8))                     # step 5: the entry's second word, 8 bytes on, relocated by Ghidra
+            except MemoryAccessException:                          # no readable word: not an entry
+                rejected += 1
+                continue
+            if not cstring(mem, base.getNewAddress(prop), CAP).startswith("provider="):   # second word must name a property string
+                rejected += 1                                                             # a name table, not an algorithm entry
+                continue
+            entries.add(frm.getOffset())                                                  # step 6: it is an entry; keep its address
+
+    # Report
+    if entries:
+        print(f"  {'resolve ' + repr(text):32} {len(strings)} strings, {len(entries)} entries "
+              f"{[f'{e:#x}' for e in sorted(entries)]}  ({rejected} pointer words rejected by the provider= test)")   # "data pointers" -> "pointer words"
+    else:
+        print(f"  {'resolve ' + repr(text):32} no provider tables in image  ({len(strings)} strings, {rejected} rejected)")
+    return [base.getNewAddress(e) for e in sorted(entries)]       # Addresses, sorted; piece 8 reads at entry + 16
+
+def dispatch_functions(prog, entry, shift):
+    """Piece 8: from an algorithm entry to the functions that implement the algorithm.
+
+    An entry's third word (entry + 16) points at its dispatch table: 16-byte pairs of
+    {function id, function pointer}, ending at {0, 0} (C2: the SHA-256 table at
+    0x5ccc40 has nine pairs). This reads the pointer, walks the pairs, and returns
+    [(id, Function), ...] in table order. The pointer is read twice and must agree:
+    once from Ghidra (relocated) and once from the file on disk (the linked address,
+    i.e. the relocation addend) rebased by `shift` -- the second and last place a
+    linked address meets a Ghidra address. A pointer with no function under it, or a
+    table with no terminator, stops the run.
     """
-    main_fn = find_main(prog, shift)
-    D, n_direct, n_computed, parent = direct_closure(prog, main_fn)
-    main_off = main_fn.getEntryPoint().getOffset()          # where every chain ends
-    chained = set()                                         # hosts whose chain has already been printed
-    fm = prog.getFunctionManager()                          # to turn a host's address back into a name, for the print
-    base = prog.getMemory().getMinAddress()                 # any Ghidra address; turns an int into an Address
-    labels = {}                                             # family -> list of labels, one per address (piece 5 reads this)
+    mem = prog.getMemory()                                        # Ghidra's view of the binary's memory
+    fm = prog.getFunctionManager()                                # Ghidra's list of functions
+    base = mem.getMinAddress()                                    # any Ghidra address; turns a plain int into an Address
+    PAIR = 16                                                     # one dispatch pair: 8-byte id + 8-byte pointer
+    MAX_PAIRS = 64                                                # no OpenSSL dispatch table is this long; past it the pointer was wrong
 
-    def chain(off):
-        """Names from a function in D back up to main, following who-reached-whom."""
-        out = []                                                            # the chain of names, host first
-        while off != main_off:                                              # walk until main
-            out.append(fm.getFunctionAt(base.getNewAddress(off)).getName()) # the functions name
-            off = parent[off]                                               # step to the function's parent function (the function that reached it)
-        out.append(main_fn.getName())                                       # append main last
+    # Step 1: the dispatch pointer -- the entry's third word, as Ghidra holds it (relocated)
+    word_at = entry.add(16)                                       # where the third word lives
+    tbl_off = mem.getLong(word_at)                                # dispatch pointer's value per Ghidra, as an int
+    table = base.getNewAddress(tbl_off)                           # the dispatch pointer as an address
+
+    # Step 2: cross-check -- read the same word from the file on disk. The file holds the
+    # linked address (C2: data word and relocation agree); + shift must give Ghidra's value.
+    # This is the second meeting point of a linked address and a Ghidra address (find_main is the first)
+    src = mem.getAddressSourceInfo(word_at)                       # where in the file these bytes came from
+    foff = src.getFileOffset() if src is not None else -1         # the file offset or -1 if Ghidra does not know
+    if foff < 0:                                                  # bytes not backed by the file: stop
+        raise RuntimeError(f"entry {entry}: third word has no file offset -- not file-backed data")
+    with open(str(prog.getExecutablePath()), "rb") as f_hand:     # the binary is on disk
+        f_hand.seek(foff)                                         # jump to the word
+        raw, = struct.unpack("<Q", f_hand.read(8))                # 8 bytes, little endian: the linked address
+    print(f"  {'dispatch cross-check':32} raw {raw:#x} + shift {shift:#x} = {raw + shift:#x}  ghidra {tbl_off:#x}  {'agree' if raw + shift == tbl_off else 'DISAGREE'}")
+    if raw + shift != tbl_off:                                    # file and Ghidra disagree: the shift or the word is wrong
+        raise RuntimeError(f"entry {entry}: raw {raw:#x} + shift {shift:#x} != ghidra {tbl_off:#x}")
+
+    # Steps 3-4: walk the pairs to the {0, 0} terminator; every pointer must be a function
+    pairs = []                                                    # (id, Function), in table order
+    for k in range(MAX_PAIRS):                                    # pair k starts at table + 16k
+        at = table.add(k * PAIR)                                  # this pair's address
+        did = mem.getLong(at)                                     # first word: the function id (1 = newctx, 3 = update, ...)
+        ptr = mem.getLong(at.add(8))                              # second word: the function pointer (address)
+        if did == 0 and ptr == 0:                                 # {0, 0} end of table
+            break
+        fn = fm.getFunctionAt(base.getNewAddress(ptr))            # the function that starts at exactly this pointer
+        if fn is None:                                            # no function there: a stop not a skip
+            raise RuntimeError(f"dispatch {table}: id {did} points at {ptr:#x}, no function starts there")
+        pairs.append((did, fn))                                   # keep it
+    else:                                                         # the loop ran MAX_PAIRS times with no {0, 0}
+        raise RuntimeError(f"dispatch {table}: no terminator within {MAX_PAIRS} pairs -- wrong table")
+
+    # Step 5: report
+    print(f"  {'dispatch ' + f'{tbl_off:#x}':32} {len(pairs)} entries {[(d, f.getName()) for d, f in pairs]}")
+    return pairs                                                  # piece 9 seeds a walk from these functions
+
+def operation_of_table(prog, entry):
+    """Piece 12, table side (ruling 35 as revised; the three steps measured in C3): which
+    operation number the provider's query function hands this entry's table out for.
+
+    Entries sit in one algorithm table per operation (digests 1, key management 10, ...),
+    and deflt_query is a chain of "compare the operation number; jump to a lea of that
+    table". So: walk back over the 32-byte entries to the table's first row -- the first
+    row an instruction points at; find the conditional jump whose target is that instruction
+    and read the cmp just before it -- or, when no jump lands there, the jne just above the
+    lea and the cmp above that; the immediate is the operation number. Returns
+    (table start offset, operation number). The number is None ("unknown") when the walk
+    meets an all-zero row first (the previous table's terminator: this table is handed
+    out some other way), when neither shape is found, or when the instruction before
+    the jump is not a cmp with an immediate. Unknown is a kept answer -- routing never
+    drops what it cannot read. Called by piece 12's filter in reachability(), per entry.
+    """
+    from ghidra.program.model.mem import MemoryAccessException    # Ghidra import inside the function, as elsewhere
+    mem = prog.getMemory()                                        # Ghidra's view of the binary's memory
+    rm = prog.getReferenceManager()                               # Ghidra's record of "what points at what"
+    listing = prog.getListing()                                   # Ghidra's instruction-by-instruction view
+    ENTRY = 32                                                    # one algorithm entry: four 8-byte words
+    MAX_ENTRIES = 512                                             # no algorithm table is this long; past it the entry was wrong
+    block = mem.getBlock(entry)                                   # the memory block the entry sits in
+    lo = block.getStart().getOffset()                             # the walk back may not leave that block
+
+    def code_refs(at):
+        """Addresses of instructions that point at `at`; pointers from data are ignored."""
+        out = []                                                  # instruction addresses found
+        for ref in rm.getReferencesTo(at):                        # everything Ghidra recorded as pointing at `at`
+            frm = ref.getFromAddress()                            # where the pointer sits
+            if listing.getInstructionContaining(frm) is not None: # inside an instruction: code, keep it
+                out.append(frm)
         return out
 
-    for c in claims:                                        # one claim per family
-        fam = c["family"]                                   # the family this claim is about
-        labels[fam] = []                                    # its labels start empty
-        reach_hosts = set()                                 # the functions in D that earned a `reachable` for this claim
-        shown = 0                                           # how many addresses printed so far for this claim
-        for hx in c["where"]:                               # every evidence address, as a hex string
-            addr = base.getNewAddress(int(hx, 16))          # hex string -> int -> Ghidra Address
-            host_set, note = hosts(prog, addr)              # piece 3: who uses these bytes, and how that was found
-            lab = label_address(host_set, D)                # piece 4: the answer for this address
-            labels[fam].append(lab)                         # kept for piece 5
-            if lab == "reachable":
-                reach_hosts |= host_set & D                 # remember who reached it
-            if lab == "reachable" or shown < 4:             # print every reachable address, and the first few of the rest
-                who = [fm.getFunctionAt(base.getNewAddress(h)).getName() for h in sorted(host_set)][:3]   # up to three host names
-                print(f"    {fam:10} {hx:>10} {note:12} {lab:16} {who}")
-                if lab == "reachable":                                                                    # show how main gets to the host
-                    for h in sorted(host_set & D):                                                        # the host(s) that are in D
-                        if h != main_off and h not in chained:                                            # main itself needs no chain; each host printed once
-                            chained.add(h)
-                            print(f"      {' <- '.join(chain(h))}")
-                shown += 1
-        tally = {k: labels[fam].count(k) for k in ("reachable", "blocked_indirect", "not_reachable")}   # how many of each
+    # Step 1: walk back one entry at a time until a row that code points at -- the table's first row
+    start, leas = None, []                                        # the first row, and the instructions pointing at it
+    for k in range(MAX_ENTRIES):                                  # row k is k entries before the one we were given
+        at = entry.subtract(k * ENTRY)                            # that row's address
+        if at.getOffset() < lo:                                   # walked out of the block: no table start found
+            return None, None
+        try:
+            first = mem.getLong(at)                               # the row's first word (an entry's names pointer)
+        except MemoryAccessException:                             # unreadable: no table start found
+            return None, None
+        if first == 0:                                            # an all-zero row: the previous table's terminator, so no code points at ours
+            return None, None
+        leas = code_refs(at)                                      # does an instruction point at this row?
+        if leas:                                                  # yes: this row starts the table
+            start = at
+            break
+    else:                                                         # MAX_ENTRIES rows back and nothing pointed at any of them
+        return None, None
+
+    def cmp_immediate(instr):
+        """The number a cmp instruction compares against, or None if `instr` is not that."""
+        if instr is None or not instr.getMnemonicString().upper().startswith("CMP"):    # not a cmp at all
+            return None
+        for i in range(instr.getNumOperands()):                                         # the cmp's operands: a register or memory slot, and a number
+            sc = instr.getScalar(i)                                                     # the operand as a number, or None if it is not one
+            if sc is not None:                                                          # found the immediate
+                return int(sc.getUnsignedValue())
+        return None                                                                     # a cmp of two registers: no number to read
+
+    # Step 2: the conditional jump whose target is the lea; Step 3: the cmp just before it
+    for lea in leas:                                                                          # usually one: the lea inside the query function
+        for ref in rm.getReferencesTo(lea):                                                   # everything pointing at the lea's address
+            if not ref.getReferenceType().isConditional():                                    # only a conditional jump counts (the je of the compare chain)
+                continue
+            op = cmp_immediate(listing.getInstructionBefore(ref.getFromAddress()))            # the cmp just before the jump, read by the helper (was five lines inline)
+            if op is not None:                                                                # a readable compare: the operation number
+                return start.getOffset(), op
+
+    # Step 4: the other shape the compiler emits -- "compare; jump if NOT equal; lea". No
+    # jump lands on the lea; the jump just above it leaves, and the cmp above that holds
+    # the same number. Measured on rsa_keygen C4, 22 Oct: one of eight tables (0x6bc420).
+    for lea in leas:                                                                 # the same instruction(s) as step 2
+        prev = listing.getInstructionBefore(lea)                                     # the instruction just above the lea
+        if prev is None or prev.getMnemonicString().upper() not in ("JNZ", "JNE"):   # only "jump if not equal" means the lea is the equal case
+            continue
+        op = cmp_immediate(listing.getInstructionBefore(prev.getAddress()))          # the cmp above the jne
+        if op is not None:                                                           # readable: the operation number
+            return start.getOffset(), op
+    return start.getOffset(), None                                                   # a table start, but neither shape read: unknown
+
+def operations_called(prog, main_fn, api_ops):
+    """Piece 12, program side (ruling 36 as revised; C5, C6): which operations the program
+    asks the library for, read from the API functions main calls directly.
+
+    The program never says "operation 10"; it calls EVP_PKEY_keygen, and that name means
+    operation 10. `api_ops` is the [[api_operations]] table from profile.toml: ten rows,
+    each a compiled pattern on a callee's name, the operations that name implies, and a
+    role. For every function main calls by a fixed address, take its name (the FID label
+    on a static row, the import name on a dynamic row; a "FID_conflict:" prefix and a
+    trailing "@" are stripped), match it against every row, and collect. Returns
+    (operations, roles, calls): two sets, and a sorted list of (name, operations, role)
+    for the print. An empty `operations` set means there is nothing to route by; the
+    caller prints "routing: off" with that reason. Called once per row by piece 12's
+    filter in reachability().
+    """
+    from ghidra.util.task import TaskMonitor                      # Ghidra import inside the function, as elsewhere
+    ops = set()                                                   # operation numbers the program asks for
+    roles = set()                                                 # the roles those rows carry (printed, never written to the row)
+    calls = []                                                    # (callee name, operations, role) per matched callee, for the print
+    seen = set()                                                  # callee names already handled; an API called from two places counts once
+
+    for callee in main_fn.getCalledFunctions(TaskMonitor.DUMMY):      # every function main calls by a fixed address (never a computed call)
+        name = callee.getName()                                       # its name: FID label, .symtab name, or import name
+        if name.startswith("FID_conflict:"):                          # FID could not pick between near-identical bodies: keep the name after the marker
+            name = name[len("FID_conflict:"):]
+        name = name.rstrip("@")                                       # a dynamic row's import marker, if the name carries one
+        if name in seen:                                              # same API already matched
+            continue
+        seen.add(name)                                                # remember it
+        for row in api_ops:                                           # each row of the profile table
+            if row["pattern"].search(name):                           # the row's pattern matches this callee's name
+                ops.update(row["operations"])                         # add the operations that name implies
+                roles.add(row["role"])                                # and the role
+                calls.append((name, row["operations"], row["role"]))  # keep the match for the print
+
+    calls.sort()                                                                                # getCalledFunctions is unordered; sort by name so two runs print alike
+    shown = [f"{n} -> ({', '.join(str(o) for o in o_list)}, {r})" for n, o_list, r in calls]    # example: "EVP_PKEY_keygen -> (10, keygen)"
+    print(f"  {'main calls':32} {shown if shown else 'no API in the profile table'}")           # one line: what main asks for
+    return ops, roles, calls                                                                    # the filter reads ops; roles and calls are for the print
+
+def label_address(host_set, D, Dprime):
+    """Piece 4, changed by piece 10 (rulings 26, 32, 37): one of four answers for one
+    address, plus the requests that earned the fourth. `host_set` is the functions
+    whose code uses the bytes at the address; D is the walk from main; Dprime is
+    {request text: the walk from that request's dispatch-table functions}. Tested in
+    this order, so a host in both D and a D' reads reachable (ruling 37):
+
+    reachable          -- a host is in D (main gets there by ordinary calls)
+    reachable_dispatch -- no host in D, but a host is in some D'(req): the code that
+                          uses these bytes belongs to the implementation the program's
+                          request resolves to; the list names every such request
+    blocked_indirect   -- hosted, in no set: only behind a call the walk cannot follow
+    not_reachable      -- no instruction anywhere uses these bytes
+
+    Returns (label, requests); requests is non-empty only for reachable_dispatch.
+    """
+    if host_set & D:                                                   # at least one user is in D
+        label, reqs = "reachable", []                                  # the answer, and no request list for this label
+    else:                                                              # no user in D: try the dispatch walks
+        reqs = sorted(r for r, s in Dprime.items() if host_set & s)    # every request whose walk holds a user of these bytes; sorted so the print is stable
+        if reqs:                                                       # at least one such request
+            label = "reachable_dispatch"                               # the fourth answer
+        elif host_set:                                                 # users exist, but none in D or Dprime
+            label = "blocked_indirect"
+        else:                                                          # no users at all
+            label = "not_reachable"
+    assert label != "reachable" or (host_set & D), "reachable without a host in D"
+    assert (label == "reachable_dispatch") == bool(reqs), "reachable_dispatch and the request list disagree"   # the fourth label and its request list come together or not at all
+    return label, reqs
+
+def reachability(prog, shift, claims):
+    """Reachability channel (rulings 24-28, 32-33, 37): can main reach the code that
+    uses each piece of evidence -- directly, or through the algorithm it asked for?
+
+    Pass 1 finds main from the ELF entry point (the first use of `shift`), walks every
+    ordinary call from it to build D, and resolves every `where` address to the
+    functions whose instructions use it (hosts). The strings main alone points at are
+    the program's requests (ruling 33). Resolution then does the provider's lookup on
+    the file for each request: record (piece 7), dispatch table (piece 8), and a second
+    walk D'(request) from the dispatch functions (piece 9). Between the two, routing
+    (piece 12, rulings 35-36): each entry's table is read for the operation number the
+    provider hands it out under, main's direct callees are read for the operations the
+    program asks for ([[api_operations]]), and an entry is dropped only when its
+    table's operation is known and not among them. Unknown is kept. With no API in the
+    table, routing is off and every entry is kept, as before. Pass 2 labels every address
+    (piece 10): reachable (a host in D), reachable_dispatch (a host in some D'),
+    blocked_indirect (hosted, in no walk), not_reachable (no instruction uses it).
+
+    Appends to `signals`: reachability:reachable:<host> once per host (ruling 31, main
+    spelled literally); reachability:reachable_dispatch:<request> once per request
+    whose D' holds a host of this claim's evidence (ruling 32); the other two bare,
+    once per claim. Two passes because the seeds are only known after the banner
+    addresses are hosted, and those follow the constants and FID addresses in `where`.
+    Runs last, over the merged claims.
+    """
+    print("=" * 32 + "REACHABILITY" + "=" * 32)
+    main_fn = find_main(prog, shift)
+    D, n_direct, n_computed, parent = direct_closure(prog, [main_fn])
+    main_off = main_fn.getEntryPoint().getOffset()                                      # where every chain ends
+    chained = set()                                                                     # (host, request-or-None) pairs whose chain has been printed
+    fm = prog.getFunctionManager()                                                      # to turn a host's address back into a name, for the print
+    mem = prog.getMemory()                                                              # Ghidra's view of memory, for reading the request strings
+    base = mem.getMinAddress()                                                          # any Ghidra address; turns an int into an Address
+    labels = {}                                                                         # family -> list of labels, one per address (piece 5 reads this)
+    LABELS = ("reachable", "reachable_dispatch", "blocked_indirect", "not_reachable")   # the four answers, in print order
+
+    def chain(off, par):
+        """Names from a host back to main, following the who-reached-whom map `par`.
+        A D chain ends at main (no parent entry). A D' chain ends at a seed, whose
+        parent is the request text: printed as <= "SHA2-256", then main."""
+        out = []                                                                   # the chain of names, host first
+        while True:                                                                # step back until the walk's start
+            out.append(fm.getFunctionAt(base.getNewAddress(off)).getName())        # this function's name
+            nxt = par.get(off)                                                     # who reached it, or None for main
+            if nxt is None:                                                        # main: the chain is complete
+                break
+            if isinstance(nxt, str):                                               # a D' seed: its "parent" is the request text
+                out[-1] += f' <= "{nxt}"'                                          # the dispatch table the request resolved to
+                out.append(main_fn.getName())                                      # and main, which held the request
+                break
+            off = nxt                                                              # ordinary step: the function that reached this one
+        return out
+
+    # ---- Pass 1: host every address; collect the seeds ---------------------------------
+    hosted = {}                                                          # family -> list of (hex address, host set, note); labelled in pass 2
+    seeds = []                                                           # request texts main alone uses, in first-seen order, each once
+    for c in claims:                                                     # one claim per family
+        fam = c["family"]                                                # the family this claim is about
+        hosted[fam] = []                                                 # its hosted addresses start empty
+        for hx in c["where"]:                                            # every evidence address, as a hex string
+            addr = base.getNewAddress(int(hx, 16))                       # hex string -> int -> Ghidra Address
+            host_set, note = hosts(prog, addr)                           # piece 3: who uses these bytes, and how that was found
+            hosted[fam].append((hx, host_set, note))                     # kept for pass 2
+            if note == "ref" and host_set == {main_off}:                 # an instruction in main, and only main, points at it: a request (ruling 33)
+                req = cstring(mem, addr)                                 # the request text
+                if req and req not in seeds:                             # keep each text once
+                    seeds.append(req)
+    print(f"  {'seeds from main':32} {seeds}")                           # what the program asked OpenSSL for
+
+    # ---- Routing, program side: what the program asks for (piece 12) ------------------
+    _, _, _, _, api_ops = load_profile()                                 # the [[api_operations]] rows: API name -> operation numbers
+    called, roles, _ = operations_called(prog, main_fn, api_ops)         # the operations main's direct calls imply; prints "main calls"
+    tables = {}                                                          # table start -> operation number, every table any entry sat in (for the print)
+    unroutable = 0                                                       # entries kept because their table's operation could not be read
+
+    # ---- Resolve: one D' per request ----------------------------------------------------
+    Dprime = {}                                                          # request text -> its closure set (ruling 37: one per request, kept apart)
+    parents = {}                                                         # request text -> that walk's parent map, for the chain print
+    for req in seeds:                                                    # each request main holds
+        entries = resolve_request(prog, req)                             # piece 7: every algorithm entry naming this request (46 for "RSA")
+        kept = []                                                        # the entries routing lets through
+        dropped = {}                                                     # operation number -> how many entries it cost, for the print
+        for e in entries:                                                # each entry, in address order
+            start, op = operation_of_table(prog, e)                      # piece 12, table side: which table it sits in, and that table's operation
+            tables[start if start is not None else e.getOffset()] = op   # record it; a table with no readable start is listed under the entry itself
+            if not called:                                               # routing off: nothing to compare against, keep everything (piece 11's behaviour)
+                kept.append(e)
+            elif op is None:                                             # the table's operation could not be read: keep, and say so
+                unroutable += 1
+                kept.append(e)
+            elif op in called:                                           # the program asks for this operation: keep
+                kept.append(e)
+            else:                                                        # the program never asks for this operation: drop
+                dropped[op] = dropped.get(op, 0) + 1
+        print(f"  {'routing ' + repr(req):32} {len(entries)} entries -> {len(kept)} kept, "
+              f"{sum(dropped.values())} dropped {dict(sorted(dropped.items()))}")   # e.g. routing 'RSA'  46 entries -> 1 kept, 45 dropped {12: 1, 13: 1, 14: 1, 20: 21, 21: 21}
+        fns = {}                                                         # entry offset -> Function: every dispatch function of every kept entry
+        for e in kept:                                                   # only the kept entries reach piece 8
+            for _, fn in dispatch_functions(prog, e, shift):             # piece 8: the record's dispatch table
+                fns[fn.getEntryPoint().getOffset()] = fn                 # dedup by address
+        if not fns:                                                      # no record in this image (a dynamic row): no D', no fourth label
+            continue
+        Dprime[req], _, _, parents[req] = direct_closure(prog, list(fns.values()), label=req)   # piece 9: the walk from the dispatch functions
+
+    # ---- Routing summary: one line the log can grep -------------------------------------
+    print(f"  {'tables':32} {{{', '.join(f'{k:#x}: {v if v is not None else chr(63)}' for k, v in sorted(tables.items()))}}}")   # table start -> operation, "?" for unknown
+    if not called:                                                       # nothing to route by
+        print(f"  {'routing':32} off (main calls no API in the profile table)")
+    elif unroutable:                                                     # on, but some tables could not be read
+        print(f"  {'routing':32} on ({unroutable} unroutable entries kept)")
+    else:                                                                # on, every table read
+        print(f"  {'routing':32} on")
+
+    # ---- Pass 2: label every address; write the signals --------------------------------
+    for c in claims:                                                     # one claim per family
+        fam = c["family"]                                                # the family this claim is about
+        labels[fam] = []                                                 # its labels start empty
+        reach_hosts = set()                                              # the functions in D that earned a `reachable` for this claim
+        disp_reqs = set()                                                # the requests whose D' earned a `reachable_dispatch` for this claim
+        shown_disp = 0                                                   # reachable_dispatch addresses printed so far; capped at 8 per claim
+        for hx, host_set, note in hosted[fam]:                           # every evidence address, hosted in pass 1
+            lab, reqs = label_address(host_set, D, Dprime)               # piece 4/10: the answer, and the requests behind a fourth-label answer
+            labels[fam].append(lab)                                      # kept for the tally
+            if lab == "reachable":                                       # as before
+                reach_hosts |= host_set & D                              # remember who reached it
+            if lab == "reachable_dispatch":                              # the fourth answer
+                disp_reqs.update(reqs)                                   # remember which requests led there
+            show = (lab == "reachable"                                   # print every reachable address with its chain,
+                    or (lab == "reachable_dispatch" and shown_disp < 8)) # and the first 8 reachable_dispatch ones; the two lower labels are counted in the tally only
+            if not show:
+                continue
+            who = [fm.getFunctionAt(base.getNewAddress(h)).getName() for h in sorted(host_set)][:3]
+            print(f"    {fam:10} {hx:>10} {note:12} {lab:18} {who}")     # one line per shown address (label column widened to fit the fourth)
+            if lab == "reachable":                                       # show how main gets to the host
+                for h in sorted(host_set & D):                           # the host(s) that are in D
+                    if h != main_off and (h, None) not in chained:       # main itself needs no chain; each host printed once
+                        chained.add((h, None))
+                        print(f"      {' <- '.join(chain(h, parent))}")  # the D chain: host <- ... <- main
+            else:                                                        # reachable_dispatch -- the only other label that gets here
+                for r in reqs:                                           # each request whose walk holds a host
+                    for h in sorted(host_set & Dprime[r]):               # the host(s) in that walk
+                        if (h, r) not in chained:                        # each host printed once per request
+                            chained.add((h, r))
+                            print(f"      {' <- '.join(chain(h, parents[r]))}")   # the D' chain: host <- ... <= "req" <- main
+                shown_disp += 1
+        tally = {k: labels[fam].count(k) for k in LABELS}                # how many of each of the four
         print(f"  {'reach ' + fam:32} {tally}")
         for h in sorted(reach_hosts):                                                                   # one entry per host, in address order
             host = "main" if h == main_off else fm.getFunctionAt(base.getNewAddress(h)).getName()       # main spelled literally: on a stripped row its Ghidra name is FUN_...
             c["signals"].append(f"reachability:reachable:{host}")
+        for r in sorted(disp_reqs):                                      # one entry per request, sorted so the row is deterministic
+            c["signals"].append(f"reachability:reachable_dispatch:{r}")  # the fourth label names the request (ruling 32)
         for k in ("blocked_indirect", "not_reachable"):
             if tally[k]:
                 c["signals"].append(f"reachability:{k}")
@@ -715,6 +1133,8 @@ def run_all(prog, shift):
             m["where"].extend(c.get("where", []))               # keep every address: reachability's input
             for k, v in c.get("params", {}).items():            # merge params; first writer wins
                 m["params"].setdefault(k, v)
+    for m in merged.values():                                   # per family: an address listed twice (two FID bookmarks on one function) counts once
+        m["where"] = list(dict.fromkeys(m["where"]))            # dedup, first occurrence kept, order preserved
 
     claims = [merged[f] for f in families if f in merged]       # vocabulary order
     claims = reachability(prog, shift, claims)                  # appends its own signal per claim
