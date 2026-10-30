@@ -6,6 +6,7 @@ numpy==2.5.2
 packaging==25.0
 pandas==3.0.5
 pyelftools==0.33
+pyflakes==4.1.0
 pyghidra==3.1.0
 python-dateutil==2.9.0.post0
 referencing==0.37.0
