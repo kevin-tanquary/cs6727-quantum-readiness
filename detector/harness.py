@@ -17,6 +17,18 @@ from the manifest's lib_opt (probe rows -> O2, ruled 2 Oct), hashed against the
 4 Oct values before use, attached per row and detached at row end so the
 preference file never carries a FIDB between rows or runs. The results row
 records which FIDB scored it (`fidb`, ruling 6 of the 7 Oct sitting).
+
+Two modes (30 Oct, rulings 40-42): --mode fresh is the path above -- new project,
+FIDB attached, full analysis, channels, row. --mode extract opens the cached
+project instead: no import, no analysis, no attach; before it trusts the project
+it asserts the program's recorded executable sha256 equals the manifest's, the
+program carries the `Analyzed` mark the fresh path writes after analyzeAll
+returns (FlatProgramAPI.analyzeAll leaves it unset), and `Always Apply FID
+Labels` reads back as this run expects; the plate-comment attribution check
+below is the fourth assert. A failed assert is a stop, not a crashed row.
+tool_version's dirty check excludes results/results.jsonl: the results file
+is this harness's output, not its code, so a half-written sweep never stamps
+later rows -dirty.
 """
 
 import argparse
@@ -56,6 +68,7 @@ ap.add_argument("--marker",   default=DEFAULT_MARKER)
 ap.add_argument("--proj-dir", default=os.path.expanduser("~/cs6727-scratch/ghidra"))
 ap.add_argument("--heap",     default="-Xmx4g")
 ap.add_argument("--fid-default", action="store_true", help="leave Always Apply FID Labels at Ghidra's default (false) -- the 7 Oct ruling-2 measurement")
+ap.add_argument("--mode", choices=("fresh", "extract"), default="fresh", help="fresh: new project, FIDB attached, full analysis (today's path); extract: read the cached project -- no analysis, no attach")
 a = ap.parse_args()
 
 # Every path in the manifest is repo-relative, so the cwd must be the repo root.
@@ -123,7 +136,7 @@ def tool_version():
     """The detector's own git commit, so every results row says which code made it.
     '-dirty' marks a row made from uncommitted code -- not reproducible from the repo."""
     head  = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
-    dirty = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True).stdout.strip()
+    dirty = subprocess.run(["git", "status", "--porcelain", "--", ".", f":(exclude){DEFAULT_RESULTS}"], capture_output=True, text=True).stdout.strip()
     return f"git:{head}" + ("-dirty" if dirty else "")
 
 
@@ -167,10 +180,14 @@ for bid in a.binary_ids:
     if fidb_sha != FIDB_SHA256[level]:
         sys.exit(f"{bid}: {fidb} sha256 {fidb_sha[:12]}... != recorded {FIDB_SHA256[level][:12]}...")
 
-    # Fresh project per binary (named after it). Re-opening an analyzed program silently skips FID.
-    for gpr in (os.path.join(a.proj_dir, bid + ".gpr"), os.path.join(a.proj_dir, bid, bid + ".gpr")):
-        if os.path.exists(gpr):
-            sys.exit(f"{bid}: project exists: {gpr} -- remove it or pick another --proj-dir")
+    # The cached project, if any. fresh needs it absent (a re-opened program silently
+    # skips FID); extract needs it present (there is nothing else to read).
+    gprs = [os.path.join(a.proj_dir, bid + ".gpr"), os.path.join(a.proj_dir, bid, bid + ".gpr")]
+    cached = [g for g in gprs if os.path.exists(g)]
+    if a.mode == "fresh" and cached:
+        sys.exit(f"{bid}: project exists: {cached[0]} -- remove it or pick another --proj-dir")
+    if a.mode == "extract" and not cached:
+        sys.exit(f"{bid}: no cached project under {a.proj_dir} -- run --mode fresh first")
 
     # Package the list of binaries that has passed every pre-flight check and necessary data elements
     # to pass to analysis
@@ -196,6 +213,7 @@ print(f"JVM maxMemory     : {Runtime.getRuntime().maxMemory()/2**30:.2f} GiB (re
 
 from ghidra.feature.fid.db import FidFileManager   # the .db package, not .service (11 Sept log §1.1)
 from ghidra.framework.preferences import Preferences   # Ghidra's stored preferences: where FID.USER.ADDED lives (8 Oct)
+from ghidra.program.util import GhidraProgramUtilities   # writes the Analyzed mark the extract path asserts (29 Oct)
 mgr = FidFileManager.getInstance()
 
 import channels
@@ -236,15 +254,18 @@ for bid, row, path, level, fidb in todo:
     # Attach this row's FIDB before the program is opened, so the Function ID analyzer sees it;
     # assert the user-added list is exactly this one file, active. The detach is in the finally
     # below, so a crash or a stop in between never leaves it attached.
-    mgr.addUserFidFile(File(fidb))
-    attached = user_fidbs()
-    if len(attached) != 1 or os.path.basename(attached[0][0]) != os.path.basename(fidb) or not attached[0][1]:
-        sys.exit(f"{bid}: attach failed or FIDB inactive: user-added list = {attached}")
-    print(f"FIDB              : {os.path.basename(fidb)}  level {level}  record {record}")
+    if a.mode == "fresh":
+        mgr.addUserFidFile(File(fidb))
+        attached = user_fidbs()
+        if len(attached) != 1 or os.path.basename(attached[0][0]) != os.path.basename(fidb) or not attached[0][1]:
+            sys.exit(f"{bid}: attach failed or FIDB inactive: user-added list = {attached}")
+        print(f"FIDB              : {os.path.basename(fidb)}  level {level}  record {record}")
+    else:                                                                        # extract
+        print(f"mode              : extract -- cached project, no FIDB attached, no analysis; record {record}")
 
     try:
         with pyghidra.open_program(path, project_location=a.proj_dir, project_name=bid, analyze=False) as flat:
-            prog = flat.getCurrentProgram()                   # opened without analysis; analyzed below
+            prog = flat.getCurrentProgram()                   # opened without analysis; analyzed below in fresh; read as cached in extract
 
             # Address rebase: where Ghidra put the file vs where the linker put it.
             # Every nm/map address meets a Ghidra address through `shift`, nowhere else.
@@ -265,15 +286,38 @@ for bid, row, path, level, fidb in todo:
             # option setter (setAnalysisOption lives on GhidraScript, and a script already runs inside a transaction --
             # first run, 8 Oct). The value is read back before analysis so the run proves the option took. --fid-default
             # leaves the option at its default for the ruling-2 measurement; the print below records which way the run went.
-            opts = prog.getOptions("Analyzers")                   # the program's analysis options (Program.ANALYSIS_PROPERTIES)
-            txid = prog.startTransaction("set FID option")        # program options cannot change outside a transaction
-            opts.setBoolean("Function ID.Always Apply FID Labels", not a.fid_default)
-            prog.endTransaction(txid, True)                       # True = commit
-            applied = opts.getBoolean("Function ID.Always Apply FID Labels", False)
-            if applied != (not a.fid_default):
-                sys.exit(f"{bid}: Always Apply FID Labels did not take (wanted {not a.fid_default}, read back {applied})")
-            print(f"FID option        : Always Apply FID Labels = {applied}")
-            flat.analyzeAll(prog)
+            if a.mode == "fresh":
+                opts = prog.getOptions("Analyzers")                   # the program's analysis options (Program.ANALYSIS_PROPERTIES)
+                txid = prog.startTransaction("set FID option")        # program options cannot change outside a transaction
+                opts.setBoolean("Function ID.Always Apply FID Labels", not a.fid_default)
+                prog.endTransaction(txid, True)                       # True = commit
+                applied = opts.getBoolean("Function ID.Always Apply FID Labels", False)
+                if applied != (not a.fid_default):
+                    sys.exit(f"{bid}: Always Apply FID Labels did not take (wanted {not a.fid_default}, read back {applied})")
+                print(f"FID option        : Always Apply FID Labels = {applied}")
+                flat.analyzeAll(prog)
+                # The Analyzed mark. FlatProgramAPI.analyzeAll runs the analysis and leaves Ghidra's   # why this block exists
+                # Analyzed mark unset (T, 29 Oct: a cached project with 11,966 functions and 7,950
+                # FID bookmarks read False). The harness sets it here, after analyzeAll returns, so
+                # the mark means "the fresh path finished analysis on this program"; a project killed
+                # mid-analysis is never saved with it, which is what the extract assert relies on.
+                txid = prog.startTransaction("mark analyzed")                                           # options cannot change outside a transaction
+                GhidraProgramUtilities.markProgramAnalyzed(prog)                                        # Ghidra's own setter for the mark (T: name listed in the JVM)
+                prog.endTransaction(txid, True)                                                         # True = commit
+                marked = prog.getOptions("Program Information").getBoolean("Analyzed", False)           # read back through the key the extract assert reads
+                if not marked:                                                                          # the mark did not take: stop, nothing written
+                    sys.exit(f"{bid}: Analyzed mark did not take after analyzeAll")
+                print("analyzed mark     : set")                                                        # the new header line; extract's cache line is its twin
+            else:                                                                # extract -- ruling 41's three cache asserts
+                have = str(prog.getExecutableSHA256())                           # the hash Ghidra recorded when it imported the file (T: a Java string)
+                if have != row["sha256"]:                                        # must be the frozen file
+                    sys.exit(f"{bid}: cached project sha256 {have[:12]}... != manifest {row['sha256'][:12]}...")   # stop, not a crashed row
+                if not prog.getOptions("Program Information").getBoolean("Analyzed", False):   # the mark the fresh path writes after analyzeAll (T: option name 'Analyzed')
+                    sys.exit(f"{bid}: cached project is not marked Analyzed -- a half-built project; remove it and run --mode fresh")
+                applied = prog.getOptions("Analyzers").getBoolean("Function ID.Always Apply FID Labels", False)   # read back, never set
+                if applied != (not a.fid_default):                               # the cache was built with the option this run expects
+                    sys.exit(f"{bid}: cached project has Always Apply FID Labels = {applied}, this run expects {not a.fid_default}")
+                print(f"cache             : sha256 ok, Analyzed, Always Apply FID Labels = {applied}")   # the one line that replaces FIDB/FID option in the header
 
             # Ask Ghidra how many functions it found in this binary.
             total = prog.getFunctionManager().getFunctionCount()
