@@ -809,16 +809,19 @@ def operation_of_table(prog, entry):
     table". So: walk back over the 32-byte entries to the table's first row -- the first
     row an instruction points at; find the conditional jump whose target is that instruction
     and read the cmp just before it -- or, when no jump lands there, the jne just above the
-    lea and the cmp above that; the immediate is the operation number. Returns
+    lea and the cmp above that -- or, when the switch is dense (-O2 and LTO, piece 13), the
+    index of the position-independent jump-table slot that lands on the lea; the immediate
+    or the index is the operation number. Returns
     (table start offset, operation number). The number is None ("unknown") when the walk
     meets an all-zero row first (the previous table's terminator: this table is handed
-    out some other way), when neither shape is found, or when the instruction before
+    out some other way), when no shape is found, or when the instruction before
     the jump is not a cmp with an immediate. Unknown is a kept answer -- routing never
     drops what it cannot read. Called by piece 12's filter in reachability(), per entry.
     """
     from ghidra.program.model.mem import MemoryAccessException    # Ghidra import inside the function, as elsewhere
     mem = prog.getMemory()                                        # Ghidra's view of the binary's memory
     rm = prog.getReferenceManager()                               # Ghidra's record of "what points at what"
+    fm = prog.getFunctionManager()                                # Ghidra's list of functions
     listing = prog.getListing()                                   # Ghidra's instruction-by-instruction view
     ENTRY = 32                                                    # one algorithm entry: four 8-byte words
     MAX_ENTRIES = 512                                             # no algorithm table is this long; past it the entry was wrong
@@ -882,6 +885,44 @@ def operation_of_table(prog, entry):
         op = cmp_immediate(listing.getInstructionBefore(prev.getAddress()))          # the cmp above the jne
         if op is not None:                                                           # readable: the operation number
             return start.getOffset(), op
+
+    # Step 5: the dense-switch shape the compiler emits at -O2 and LTO -- "cmp N; ja default;
+    # lea table; movslq (table, op, 4); add table; jmp *". No compare names the case: the
+    # operation is the index of the jump-table slot that lands on the lea. A slot is a signed
+    # 32-bit offset from the table's own address, so Ghidra addresses meet Ghidra addresses
+    # and no shift is involved. Measured on sha256_digest C7 (deflt_query), 28 Oct.
+    MAX_SLOTS = 64                                                               # no query switch has this many cases; past it the cmp was wrong
+    for lea in leas:                                                             # the same instruction(s) as steps 2 and 4
+        fn = fm.getFunctionContaining(lea)                                       # the query function the lea sits in
+        if fn is None:                                                           # no function there: not this shape
+            continue
+        ja = None                                                                # the "jump if above" that guards the switch
+        for instr in listing.getInstructions(fn.getBody(), True):                # the function's instructions, lowest address first
+            if instr.getMnemonicString().upper() == "JA":                        # the guard found
+                ja = instr
+                break
+        if ja is None:                                                           # no guard: not this shape
+            continue
+        bound = cmp_immediate(listing.getInstructionBefore(ja.getAddress()))     # the cmp above the ja: the highest case number
+        if bound is None or bound + 1 > MAX_SLOTS:                               # unreadable, or too many cases: not this shape
+            continue
+        nxt = listing.getInstructionAfter(ja.getAddress())                       # the instruction after the ja: the lea of the jump table
+        if nxt is None or nxt.getMnemonicString().upper() != "LEA":              # not a lea: not this shape
+            continue
+        tbl = None                                                               # the jump table's address
+        for ref in rm.getReferencesFrom(nxt.getAddress()):                       # what that lea points at
+            if mem.getBlock(ref.getToAddress()) is not None:                     # a loaded address: the table
+                tbl = ref.getToAddress()
+                break
+        if tbl is None:                                                          # the lea points at nothing loaded: not this shape
+            continue
+        for i in range(bound + 1):                                               # slot i is case i: the switch starts at 0
+            try:
+                slot = mem.getInt(tbl.add(4 * i))                                # signed 32-bit offset from the table to the case
+            except MemoryAccessException:                                        # ran off the block: stop reading slots
+                break
+            if tbl.getOffset() + slot == lea.getOffset():                        # this slot lands on our lea: i is the operation
+                return start.getOffset(), i
     return start.getOffset(), None                                                   # a table start, but neither shape read: unknown
 
 def operations_called(prog, main_fn, api_ops):
