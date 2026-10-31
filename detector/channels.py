@@ -562,7 +562,7 @@ def direct_closure(prog, seeds, label=None):
                 else:                                                    # a call to a fixed address
                     direct += 1
 
-        for callee in fn.getCalledFunctions(TaskMonitor.DUMMY):                                                   # iterate through the list of functions called by fn
+        for callee in sorted(fn.getCalledFunctions(TaskMonitor.DUMMY), key=lambda f: f.getEntryPoint().getOffset()):   # the functions fn calls, by address: Ghidra's set has no order
             off = callee.getEntryPoint().getOffset()                                                              # the callee's start address
             if off in seen:                                                                                       # already in D (set of functions the program can reach from `main`)
                 continue
