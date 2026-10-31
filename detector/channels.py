@@ -923,7 +923,27 @@ def operation_of_table(prog, entry):
                 break
             if tbl.getOffset() + slot == lea.getOffset():                        # this slot lands on our lea: i is the operation
                 return start.getOffset(), i
-    return start.getOffset(), None                                                   # a table start, but neither shape read: unknown
+    # Step 6: the compare-tree shape the compiler emits for a small switch at -O2 and LTO --
+    # "cmp N; mov $0,%edx; lea table; cmovne %rdx,%rax; ret". No jump lands on the lea and
+    # nothing conditional sits above it; the lea runs unconditionally and the *selection* is
+    # the cmov after it, so the operation is the immediate of the nearest cmp above the lea,
+    # past any mov. Measured on dhparam_gen C7 (base_query -> base_encoder, op 20), 30 Oct.
+    for lea in leas:                                                                # the same instruction(s) as steps 2, 4 and 5
+        nxt = listing.getInstructionAfter(lea)                                      # the instruction just after the lea
+        if nxt is None or not nxt.getMnemonicString().upper().startswith("CMOV"):   # not followed by a conditional move: not this shape
+            continue
+        instr = listing.getInstructionBefore(lea)                                   # start walking back from the lea
+        for _ in range(3):                                                          # at most three instructions back: cmp, mov, maybe one more
+            if instr is None:                                                       # ran off the start of the block
+                break
+            if instr.getMnemonicString().upper().startswith("MOV"):                 # a mov (the cmov's alternate value): skip it
+                instr = listing.getInstructionBefore(instr.getAddress())            # step back one more
+                continue
+            op = cmp_immediate(instr)                                               # anything else must be the cmp: read its number
+            if op is not None:                                                      # readable: the operation number
+                return start.getOffset(), op
+            break                                                                   # not a cmp either: not this shape
+    return start.getOffset(), None                                                  # a table start, but no shape read: unknown
 
 def operations_called(prog, main_fn, api_ops):
     """Piece 12, program side (ruling 36 as revised; C5, C6): which operations the program

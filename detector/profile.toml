@@ -180,73 +180,103 @@ notes    = "des_ecb C2: DES-ECB 1. Every DES-EDE* name is excluded here by the l
 # fetches the digest by the name the program passes, which is how rsa_sign_pss gets
 # its SHA-2 digest entry resolved as well as its signature one. Names that mean no
 # operation (EVP_PKEY_is_a, EVP_MD_is_a, the getters, the frees) are simply absent.
+# LTO renames the functions it specialises (.constprop.N, .lto_priv.N, .isra.N,
+# compounds), measured 30 Oct; a specialised copy is the same call.
 
 [[api_operations]]
 name       = "md-fetch"
-pattern    = '^EVP_MD_fetch$'
+pattern    = '^EVP_MD_fetch(\.[a-z_]+\.\d+)*$'
 operations = [1]
 role       = "digest"
 notes      = "7 programs: every digest, HMAC and signature program fetches its digest by name."
 
 [[api_operations]]
 name       = "md-digest"
-pattern    = '^EVP_Digest$'
+pattern    = '^EVP_Digest(\.[a-z_]+\.\d+)*$'
 operations = [1]
 role       = "digest"
 notes      = "sha256_digest, composite_tls: the one-shot digest call."
 
 [[api_operations]]
 name       = "cipher-fetch"
-pattern    = '^EVP_CIPHER_fetch$'
+pattern    = '^EVP_CIPHER_fetch(\.[a-z_]+\.\d+)*$'
 operations = [2]
 role       = "encrypt"
 notes      = "aes128_cbc, aes256_gcm, des_ecb, tdes_cbc, composite_tls."
 
 [[api_operations]]
 name       = "cipher-init"
-pattern    = '^EVP_(Encrypt|Decrypt)Init_ex2$'
+pattern    = '^EVP_(Encrypt|Decrypt)Init_ex2(\.[a-z_]+\.\d+)*$'
 operations = [2]
 role       = "encrypt"
 notes      = "Same five programs; the init that binds the fetched cipher to a context."
 
 [[api_operations]]
 name       = "mac-fetch"
-pattern    = '^EVP_MAC_(fetch|init)$'
+pattern    = '^EVP_MAC_(fetch|init)(\.[a-z_]+\.\d+)*$'
 operations = [3]
 role       = "mac"
 notes      = "hmac_sha512."
 
 [[api_operations]]
 name       = "pkey-new"
-pattern    = '^EVP_PKEY_CTX_new_from_name$'
+pattern    = '^EVP_PKEY_CTX_new_from_name(\.[a-z_]+\.\d+)*$'
 operations = [10]
 role       = "keygen"
 notes      = "All eight asymmetric programs: the fetch of the key type, counted as key management on its own."
 
 [[api_operations]]
 name       = "pkey-keygen"
-pattern    = '^EVP_PKEY_(keygen_init|keygen|paramgen_init|paramgen|pairwise_check)$'
+pattern    = '^EVP_PKEY_(keygen_init|keygen|paramgen_init|paramgen|pairwise_check|generate)(\.[a-z_]+\.\d+)*$'
 operations = [10]
 role       = "keygen"
-notes      = "All eight asymmetric programs; dhparam_gen through paramgen_init. Discriminates nothing on its own -- the second call does."
+notes      = "All eight asymmetric programs; dhparam_gen through paramgen_init. Discriminates nothing on its own -- the second call does. EVP_PKEY_generate is the function keygen and paramgen wrap; main's direct callee on every LTO row that generates a key"
 
 [[api_operations]]
 name       = "pkey-sign"
-pattern    = '^EVP_Digest(Sign|Verify)Init_ex$'
+pattern    = '^EVP_Digest(Sign|Verify)Init_ex(\.[a-z_]+\.\d+)*$'
 operations = [12, 1]
 role       = "sign"
 notes      = "rsa_sign_pss, ecdsa_sign, composite_tls. Carries 1 as well as 12: the call fetches the digest by the name the program passes."
 
 [[api_operations]]
 name       = "pkey-derive"
-pattern    = '^EVP_PKEY_derive_init_ex$'
+pattern    = '^EVP_PKEY_derive_init_ex(\.[a-z_]+\.\d+)*$'
 operations = [11]
 role       = "agree"
 notes      = "dh_agree, ecdh_agree, composite_tls."
 
 [[api_operations]]
 name       = "pkey-encrypt"
-pattern    = '^EVP_PKEY_(encrypt|decrypt)_init_ex$'
+pattern    = '^EVP_PKEY_(encrypt|decrypt)_init_ex(\.[a-z_]+\.\d+)*$'
 operations = [13]
 role       = "encrypt"
 notes      = "rsa_encrypt_oaep."
+
+[[api_operations]]
+name       = "pkey-new-internal"
+pattern    = '^int_ctx_new(\.[a-z_]+\.\d+)*$'
+operations = [10]
+role       = "keygen"
+notes      = "LTO (30 Oct, test/lto_main_calls.txt): the body of EVP_PKEY_CTX_new_from_name once the wrapper is inlined into main; a direct callee of main on all eight asymmetric programs' C11 rows, as int_ctx_new.constprop.0."
+
+[[api_operations]]
+name       = "cipher-init-internal"
+pattern    = '^evp_cipher_init_internal(\.[a-z_]+\.\d+)*$'
+operations = [2]
+role       = "encrypt"
+notes      = "LTO (30 Oct): the body of EVP_EncryptInit_ex2 / EVP_DecryptInit_ex2; a direct callee of main on the four cipher programs and composite_tls at C11, as evp_cipher_init_internal.constprop.0. inner_evp_generic_fetch, seen beside it, is deliberately not a row: every algorithm type fetches through it, so its name carries no operation."
+
+[[api_operations]]
+name       = "pkey-sign-oneshot"
+pattern    = '^EVP_Digest(Sign|Verify)(\.[a-z_]+\.\d+)*$'
+operations = [12]
+role       = "sign"
+notes      = "LTO (30 Oct): the one-shot sign/verify left in main when EVP_DigestSignInit_ex is inlined; rsa_sign_pss, ecdsa_sign, composite_tls C11 (EVP_DigestSign.constprop.0 on the first two). Carries 12 only: the digest fetch on those rows is EVP_MD_fetch, still called by name, so 1 comes from md-fetch."
+
+[[api_operations]]
+name       = "pkey-encrypt-internal"
+pattern    = '^(evp_pkey_asym_cipher_init|EVP_PKEY_(encrypt|decrypt))(\.[a-z_]+\.\d+)*$'
+operations = [13]
+role       = "encrypt"
+notes      = "LTO (30 Oct): evp_pkey_asym_cipher_init is the body of EVP_PKEY_encrypt_init_ex / decrypt_init_ex; EVP_PKEY_encrypt (as .constprop.0) and EVP_PKEY_decrypt are the one-shot operations; all three direct callees of main on rsa_encrypt_oaep C11."
