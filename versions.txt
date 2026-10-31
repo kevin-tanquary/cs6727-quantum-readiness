@@ -24,6 +24,7 @@ apt-mark hold (2026-09-09): binutils clang gcc gcc-15 libc6-dev openjdk-21-jdk
 uv 0.12.10 (x86_64-unknown-linux-gnu)
 Python 3.10.21 (uv-managed, qed-venv)
 qed 04c44fa Wed Apr 2 04:24:23 2025 -0400
+qed cryptolib description: tools/qed/crypto_desc.py (a Python module, not JSON) sha256 8da8a3fd8ad5f8e7cb737c62c8271080cbc5a9edf5587fbdfd0d80e101b3a747 -- four {libname, elfname, APIs} records, APIs = exported names from a system library's .dynsym filtered on RSA/EC/DSA/DH: openSSL3.x 342 (elfname libcrypto.so.3*), openssl11 596, wolfssl 127, MbedTLS 62; detection by NEEDED name and imported symbols
 angr 9.2.20 (qed-venv; pycparser==2.22 added — pycparser.ply removed upstream)
 harness venv: Python 3.13.12, packages in requirements.txt
 qed venv: packages in qed-requirements.txt
