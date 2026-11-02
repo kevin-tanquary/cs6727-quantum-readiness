@@ -29,3 +29,22 @@ the diff and the reason in the log. A fix that changes a development row is a de
 the held-out result stands as run, and the fix is future work.
 
 A later library slice (mbedTLS, wolfSSL) is a new corpus and a new freeze, not a change here.
+
+## Addendum — 2 November 2026 (ruling 57)
+
+Claim-neutral fix at fde7b99: dispatch_functions skips a dispatch pointer with no function
+under it, printed and counted, instead of stopping the row. Cause: on 3.3.1-O2__tdes_cbc__C8
+Ghidra created no function at the id-7 pointer of the DES-EDE3-CBC dispatch table on the
+stripped image (no symbol names it, no code references it); the unstripped twin resolved the
+same table in full. The stop was raised after the three presence channels had run, so the row
+lost their claims too. Evidence (1 Nov log): the 185 development rows re-extracted at fde7b99,
+0 differing in `detected` from 6c923d1's; the sixteen logs identical in every non-chain line
+(the 30 Oct reference logs predate ruling 51's sort). The crashed row removed (04a6947) and
+re-extracted from its cached project (522e599); the C7/C8 twin holds on the pair. Held-out
+run as frozen at 0468c3a: 2773535 (59 ok / 1 crashed); after the fix: 60 ok.
+
+detector/channels.py    sha256 9686b460e2c1ae653e64ccc28349d4d48867f9320d4f8057c41bc8dfe0383e60 (fde7b99)
+
+The detector is frozen at fde7b99 from this addendum. profile.toml, signatures.toml, harness.py,
+the FIDBs and the harness set-up are unchanged from 0468c3a; the rule above (a fix only if
+claim-neutral, proven by the 185-row re-extract) is unchanged and applies to any later fix.
