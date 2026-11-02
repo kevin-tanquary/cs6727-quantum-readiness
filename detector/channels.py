@@ -736,8 +736,9 @@ def dispatch_functions(prog, entry, shift):
     [(id, Function), ...] in table order. The pointer is read twice and must agree:
     once from Ghidra (relocated) and once from the file on disk (the linked address,
     i.e. the relocation addend) rebased by `shift` -- the second and last place a
-    linked address meets a Ghidra address. A pointer with no function under it, or a
-    table with no terminator, stops the run.
+    linked address meets a Ghidra address. A pointer with no function under it is
+    printed and skipped (3.3.1 tdes_cbc C8: Ghidra created no function at the id-7
+    pointer on the stripped image; ruling 57); a table with no terminator stops the run.
     """
     mem = prog.getMemory()                                        # Ghidra's view of the binary's memory
     fm = prog.getFunctionManager()                                # Ghidra's list of functions
@@ -766,6 +767,7 @@ def dispatch_functions(prog, entry, shift):
 
     # Steps 3-4: walk the pairs to the {0, 0} terminator; every pointer must be a function
     pairs = []                                                    # (id, Function), in table order
+    skipped = []                                                  # NEW: the ids whose pointer had no function under it
     for k in range(MAX_PAIRS):                                    # pair k starts at table + 16k
         at = table.add(k * PAIR)                                  # this pair's address
         did = mem.getLong(at)                                     # first word: the function id (1 = newctx, 3 = update, ...)
@@ -774,14 +776,17 @@ def dispatch_functions(prog, entry, shift):
             break
         fn = fm.getFunctionAt(base.getNewAddress(ptr))            # the function that starts at exactly this pointer
         if fn is None:                                            # no function there: a stop not a skip
-            raise RuntimeError(f"dispatch {table}: id {did} points at {ptr:#x}, no function starts there")
+            print(f"  {'dispatch gap':32} {tbl_off:#x} id {did} points at {ptr:#x}, no function starts there (skipped)")   # was the raise -- now say so in the log
+            skipped.append(did)                                                                                            # remember which id was skipped, for the report line
+            continue                                                                                                       # go on to the next pair; this one is not kept
         pairs.append((did, fn))                                   # keep it
     else:                                                         # the loop ran MAX_PAIRS times with no {0, 0}
         raise RuntimeError(f"dispatch {table}: no terminator within {MAX_PAIRS} pairs -- wrong table")
 
     # Step 5: report
-    print(f"  {'dispatch ' + f'{tbl_off:#x}':32} {len(pairs)} entries {[(d, f.getName()) for d, f in pairs]}")
-    return pairs                                                  # piece 9 seeds a walk from these functions
+    gap = f" ({len(skipped)} skipped: id {', '.join(str(d) for d in skipped)})" if skipped else ""                    # empty when nothing was skipped, so the next line prints exactly as before
+    print(f"  {'dispatch ' + f'{tbl_off:#x}':32} {len(pairs)} entries{gap} {[(d, f.getName()) for d, f in pairs]}")   # `{gap}` added after "entries"; byte-identical to the old line when gap is empty
+    return pairs                                                                                                      # piece 9 seeds a walk from these functions
 
 def operation_of_table(prog, entry):
     """Piece 12, table side (ruling 35 as revised; the three steps measured in C3): which
