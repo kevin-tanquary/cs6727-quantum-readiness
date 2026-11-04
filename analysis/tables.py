@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+"""CS 6727 analysis script -- the two JSONL files in, results/tables.md out.
+
+Reads five files and nothing else: corpus/manifest.jsonl, results/results.jsonl,
+detector/signatures.toml, detector/profile.toml, corpus/generator.toml (ruling 66).
+Never a log, a driver or a Ghidra project. Every cell is computed; none is typed.
+This is the loader; the twelve asserts, the scoring functions and the tables follow.
+"""
+
+import json                                                   # the two JSONL files
+import re                                                     # placeholder host names
+import sys                                                    # sys.exit on a refusal
+import tomllib                                                # the three TOML files (stdlib, Python 3.11+)
+from collections import Counter                               # the host tally
+
+MANIFEST   = "corpus/manifest.jsonl"                          # one row per binary: what it is and its truth
+RESULTS    = "results/results.jsonl"                          # one row per (binary, tool) run
+GENERATOR  = "corpus/generator.toml"                          # the generator config: carries `families`
+SIGNATURES = "detector/signatures.toml"                       # the constant-scan list: carries `families`
+PROFILE    = "detector/profile.toml"                          # the library profile: `families` and the [[banners]] rows
+TOOLS      = ("ours", "findcrypt-yara", "qed")                # the three `tool` values a results row may carry
+STATUSES   = {"ok", "crashed", "not_attempted"}               # the three outcomes a results row may carry (ruling 69)
+PREFIXES   = {"constants", "function_id", "banner", "reachability"}  # the four channels a signal may name (v13)
+PLACEHOLDER = re.compile(r"^FUN_[0-9a-fA-F]+$")               # Ghidra's name for a function with no label
+KNOWN_HOSTS = {"main",                                        # the program itself -- the only host that counts as use
+               "ossl_namemap_stored", "evp_pkey_name2type", "evp_pkey_type2name",   # name-keyed lookup (v20 host list)
+               "EVP_PKEY_CTX_ctrl",                           # parameter plumbing (v20 host list)
+               "get_legacy_pkey_meth_names",                  # legacy name-map build; -O0 only
+               "ossl_rand_crng_ctx_new"}                      # DRBG default-digest set-up; 3.3.1 only   
+KNOWN_HOST_PREFIXES = ("ENGINE_register_",)                   # the three engine registrations (v20 host list)
+KNOWN_TWIN_EXCEPTIONS = {                                     # (stripped binary_id, family) pairs whose label sets are allowed to differ (ruling 72)
+    ("3.5.8-LTO__rsa_sign_pss__C12", "DES"),                  # D'(RSA) reaches the shared DES/TDEA evidence on C11 only: a Ghidra function-discovery gap on the stripped LTO image
+    ("3.5.8-LTO__rsa_sign_pss__C12", "TDEA"),                 # same evidence, second family; incidental on this program under either label set
+}
+DYNAMIC_PREFIXES = {"banner", "reachability"}                 # the only channels that can fire where no library code is in the image (§1)
+
+# Which dev row a held-out dynamic row is byte-identical to (tables doc §5): the same program at the
+# same program optimisation. Held-out C1 is program -O0, so its twin is the 3.5.8-O0 build's C1;
+# held-out C5 is program -O2, so its twin is the 3.5.8-O2 build's C5.
+HELDOUT_DEV_BUILD = {"C1": "3.5.8-O0", "C5": "3.5.8-O2"}      # held-out config -> dev library_build_id of its twin
+
+
+def load_jsonl(path):
+    """Every line of a JSONL file as a parsed dict, in file order."""
+    rows = []                                                 # the parsed rows
+    with open(path) as f_hand:                                # open the file
+        for line in f_hand:                                   # one JSON object per line
+            if line.strip():                                  # skip a blank line, if any
+                rows.append(json.loads(line))                 # parse and keep it
+    return rows                                               # file order kept
+
+def load_toml(path):
+    """A TOML file as a dict."""
+    with open(path, "rb") as f_hand:                          # tomllib wants bytes
+        return tomllib.load(f_hand)                           # parse it
+
+# ---- Manifest: one dict per binary, keyed on binary_id -----------------------------------------
+
+manifest_rows = load_jsonl(MANIFEST)                                 # every manifest line
+manifest = {r["binary_id"]: r for r in manifest_rows}                # binary_id -> row
+if len(manifest) != len(manifest_rows):                              # two rows with one id would hide a binary
+    sys.exit(f"{MANIFEST}: duplicate binary_id")
+n_probe_false = sum(1 for r in manifest.values() if not r["probe"])  # the 240 count
+n_probe_true = sum(1 for r in manifest.values() if r["probe"])       # the 5 probe rows
+
+# ---- Results: three lists, one per tool ---------------------------------------------------------
+
+results_rows = load_jsonl(RESULTS)                                             # every results line
+by_tool = {t: [] for t in TOOLS}                                               # create a dict that maps rows to tools used
+for r in results_rows:                                                         # sort each row by its tool
+    if r["tool"] not in by_tool:                                               # a tool the contract does not know
+        sys.exit(f"{RESULTS}: unknown tool {r['tool']!r} on {r['binary_id']}")
+    by_tool[r["tool"]].append(r)                                               # map the row to the tool used
+ours      = by_tool["ours"]                                                    # own-detector rows: carry `detected`
+findcrypt = by_tool["findcrypt-yara"]                                          # findcrypt rows: carry `reported`, `rule_counts`
+qed       = by_tool["qed"]                                                     # QED rows: carry `reported`, `qed_phase`, `qed_apis`, `qed_trace`
+
+# ---- The three TOML files -----------------------------------------------------------------------
+
+generator  = load_toml(GENERATOR)              # read for `families` only; truth comes from the manifest
+signatures = load_toml(SIGNATURES)             # read for `families` only
+profile    = load_toml(PROFILE)                # `families` and the [[banners]] rows
+families_lists = {                             # the three vocabularies, by file, for assert 1
+    GENERATOR:  generator["families"],
+    SIGNATURES: signatures["families"],
+    PROFILE:    profile["families"],
+}
+families = profile["families"]                 # the working list (assert 1 proves the three are equal)
+banners  = profile["banners"]                  # the request-name rows: pattern -> families (ruling 63 needs them)
+
+# ---- Twin lookups ------------------------------------------------------------------------------
+
+# (a) stripped row -> its unstripped twin: same program, same library build, config == strip_of
+twin = {}                                                                     # dict that maps stripped binary_id to it's unstripped twin
+for bid, r in manifest.items():                                               # every manifest row
+    if not r["stripped"]:                                                     # only stripped rows have an unstripped twin
+        continue
+    want = f"{r['library_build_id']}__{r['program']}__{r['strip_of']}"        # the unstripped twin's id by the id format
+    if want not in manifest:                                                  # every stripped binary must have an unstripped twin, if not sys exit
+        sys.exit(f"{bid}: twin {want} not in {MANIFEST}")
+    twin[bid] = want                                                          # map the stripped row in id format to unstripped twin
+n_stripped = sum(1 for r in manifest.values() if r["stripped"])               # how many stripped rows there are
+
+# (b) held-out dynamic row -> the dev row it is byte-identical to
+dev_twin = {}                                                                 # dict that maps held-out binary_id to it's dev twin
+for bid, r in manifest.items():                                               # every manifest row
+    if r["split"] != "heldout" or r["linkage"] != "dynamic":                  # dev twins exist for held-out dynamic rows only (C1, C5)
+        continue
+    want = f"{HELDOUT_DEV_BUILD[r['config']]}__{r['program']}__{r['config']}" # dev twins in id format
+    if want not in manifest:                                                  # held-out dynamic rows must have dev twins, if not sys exit
+        sys.exit(f"{bid}: dev twin {want} not in {MANIFEST}")
+    dev_twin[bid] = want                                                      # map the held-out binary_id to it's dev row twin
+
+# ---- The loader's receipt: the counts the log already holds -----------------------------------
+
+print(f"manifest          : {len(manifest)} rows = {n_probe_false} probe=false + {n_probe_true} probe=true")
+print(f"results           : {len(results_rows)} rows = {len(ours)} ours + {len(findcrypt)} findcrypt-yara + {len(qed)} qed")
+print(f"banners           : {len(banners)} rows")
+print(f"twins             : {len(twin)} of {n_stripped} stripped rows resolved")
+print(f"held-out dev twins: {len(dev_twin)} held-out dynamic rows resolved")
+
+def hosts_of(claim):
+    """Every host named by a reachability:reachable:<host> signal on the claim."""
+    return {s.split(":", 2)[2] for s in claim["signals"] if s.startswith("reachability:reachable:")}   # the text after the second colon
+
+# ---- Twelve asserts, all before any table (ruling 66): 1-12 ---------------------------------------
+# Each assert stops the run on failure (sys.exit naming the row)
+# and prints one "ok:" line on success -- the run's receipt, quotable in the log.
+
+def passed(name, detail):
+    """One printed line per assert that passes."""
+    print(f"ok: {name:<20} {detail}")                         # name padded so the receipt lines up
+
+# 1. families_equal -- the three TOML files carry one vocabulary
+first = families_lists[PROFILE]                               # the profile's list is the reference
+for path, lst in families_lists.items():                      # each toml file's list
+    if lst != first:                                          # order matters too
+        sys.exit(f"families differ: {path} has {lst}, {PROFILE} has {first}")
+passed("families_equal", f"{len(first)} families in 3 files")
+
+# 2. probe_counts -- the 240 is exactly 240; the probe rows are at most 5
+if n_probe_false != 240:                                      # the corpus count
+    sys.exit(f"probe=false rows: {n_probe_false}, expected 240")
+if n_probe_true > 5:                                          # the probe cap
+    sys.exit(f"probe=true rows: {n_probe_true}, expected <= 5")
+passed("probe_counts", f"{n_probe_false} / {n_probe_true}")
+
+# 3. fidb_level -- every own row was scored against the FIDB of its own level
+for r in ours:                                                # each own-detector row
+    m = manifest.get(r["binary_id"])                          # its manifest row
+    if m is None:                                             # a results row with no binary behind it
+        sys.exit(f"{r['binary_id']}: own row not in {MANIFEST}")
+    level = "O2" if m["probe"] or m["split"] == "heldout" else m["lib_opt"]   # probe and held-out -> O2 (v12, v14); else the row's level
+    if not r["fidb"].endswith(":" + level):                   # the record string ends in the level
+        sys.exit(f"{r['binary_id']}: fidb {r['fidb']!r} does not end in {level}")
+passed("fidb_level", f"{len(ours)} own rows")
+
+# 4. one_own_row_each -- one own row per binary, and no (binary_id, tool) pair twice
+own_ids = [r["binary_id"] for r in ours]                      # the ids the own detector wrote
+if set(own_ids) != set(manifest):                             # must be exactly the manifest's ids
+    missing = sorted(set(manifest) - set(own_ids))            # binaries with no own row
+    extra   = sorted(set(own_ids) - set(manifest))            # own rows with no binary
+    sys.exit(f"own rows != manifest: missing {missing[:5]}, extra {extra[:5]}")
+pairs = [(r["binary_id"], r["tool"]) for r in results_rows]   # every (binary, tool) pair in the results file
+if len(set(pairs)) != len(pairs):                             # a repeated pair would double-count a cell
+    sys.exit(f"duplicate (binary_id, tool) pair in {RESULTS}")
+passed("one_own_row_each", f"{len(own_ids)} own ids; {len(pairs)} distinct pairs")
+
+# 5. own_vocabulary -- every own row speaks only the contract's words
+n_claims = 0                                                  # claims checked
+for r in ours:                                                # each own-detector row
+    if r["status"] not in STATUSES:                           # one of the three outcomes
+        sys.exit(f"{r['binary_id']}: status {r['status']!r}")
+    for c in r["detected"]:                                   # each claim on the row
+        n_claims += 1                                         # count it
+        if c["family"] not in families:                       # a family outside the vocabulary
+            sys.exit(f"{r['binary_id']}: family {c['family']!r}")
+        for s in c["signals"]:                                # each signal on the claim
+            prefix = s.split(":", 1)[0]                       # the text before the first colon
+            if prefix not in PREFIXES:                        # a channel the contract does not name
+                sys.exit(f"{r['binary_id']}: signal prefix {prefix!r} in {s!r}")
+passed("own_vocabulary", f"{n_claims} claims over {len(ours)} rows")
+
+own_by_id = {r["binary_id"]: r for r in ours}                 # binary_id -> own row (assert 4 proved one each)
+qed_by_id = {r["binary_id"]: r for r in qed}                  # binary_id -> QED row
+
+def reach_labels(claim):
+    """The claim's reachability labels, with every reachable:<host> reduced to main / other."""
+    out = set()                                               # the labels
+    for s in claim["signals"]:                                # each signal on the claim
+        if not s.startswith("reachability:"):                 # only the reachability channel
+            continue                                          # next signal
+        label = s.split(":", 1)[1]                            # drop the channel prefix: reachable:main, blocked_indirect, ...
+        if label.startswith("reachable:"):                    # a hosted label
+            host = label.split(":", 1)[1]                     # the host name
+            label = "reachable:main" if host == "main" else "reachable:other"   # the scoring rule reads only this (ruling 47)
+        out.add(label)                                        # keep it
+    return out                                                # the class-reduced set
+
+# 6. twin_host_classes -- a stripped static row and its twin carry the same reachability labels, read by class
+# Collect-then-stop: every difference is printed; a listed exception is a finding, any other difference stops (ruling 72).
+n_pairs = 0                                                   # pairs compared
+mismatches = []                                               # unlisted differences -- these stop the run
+known = []                                                    # listed exceptions -- printed, never a stop
+for bid, tw in twin.items():                                  # each stripped row and its unstripped twin
+    if manifest[bid]["linkage"] != "static":                  # the 60 static pairs; dynamic rows carry no library code
+        continue                                              # next pair
+    a = {c["family"]: reach_labels(c) for c in own_by_id[bid]["detected"]}   # stripped row: family -> labels
+    b = {c["family"]: reach_labels(c) for c in own_by_id[tw]["detected"]}    # unstripped twin: family -> labels
+    for fam in sorted(set(a) | set(b)):                       # every family either row claims
+        if a.get(fam) == b.get(fam):                          # the class-reduced sets agree
+            continue                                          # next family
+        only_stripped   = sorted((a.get(fam) or set()) - (b.get(fam) or set()))   # labels the stripped row has and the twin lacks
+        only_unstripped = sorted((b.get(fam) or set()) - (a.get(fam) or set()))   # labels the twin has and the stripped row lacks
+        line = f"{bid} vs {tw} [{fam}]: stripped-only {only_stripped}, unstripped-only {only_unstripped}"
+        (known if (bid, fam) in KNOWN_TWIN_EXCEPTIONS else mismatches).append(line)   # file it by whether ruling 72 lists it
+    n_pairs += 1                                              # count the pair whether or not it matched
+for line in known:                                            # each listed exception
+    print(f"   finding: known twin exception (ruling 72): {line}")   # printed, never a stop
+for line in mismatches:                                       # each unlisted difference
+    print(f"   mismatch: {line}")
+if mismatches:                                                # any unlisted difference is a stop
+    sys.exit(f"twin_host_classes: {len(mismatches)} unlisted differences over {n_pairs} static pairs")
+passed("twin_host_classes", f"{n_pairs} static pairs; {len(known)} known exceptions")
+
+# 7. c1_c5_identity -- a held-out dynamic row's claims are its dev twin's claims, byte for byte
+differing = []                                                # pairs whose detected lists differ
+for bid, tw in dev_twin.items():                              # each held-out C1/C5 row and its dev twin
+    if own_by_id[bid]["detected"] != own_by_id[tw]["detected"]:   # compared whole, in order
+        differing.append(f"{bid} vs {tw}")                    # record it, keep going
+for line in differing:                                        # print every one
+    print(f"   mismatch: detected differs: {line}")
+if differing:                                                 # any difference is a stop
+    sys.exit(f"c1_c5_identity: {len(differing)} of {len(dev_twin)} pairs differ")
+passed("c1_c5_identity", f"{len(dev_twin)} pairs")
+
+# 8. host_list -- every reachable host is main, a measured class, or a placeholder resolved from the twin; never a stop
+tally = Counter()                                             # host -> how many claims name it
+findings = {}                                                 # (binary_id, host) -> one printed line each
+for r in ours:                                                # each own-detector row
+    for c in r["detected"]:                                   # each claim
+        for h in hosts_of(c):                                 # each host the claim names
+            tally[h] += 1                                     # count it
+            if h in KNOWN_HOSTS or h.startswith(KNOWN_HOST_PREFIXES):   # a known class
+                continue                                      # next host
+            key = (r["binary_id"], h)                         # one line per row and host
+            if key in findings:                               # already recorded
+                continue                                      # next host
+            if PLACEHOLDER.match(h) and r["binary_id"] in twin:   # a placeholder on a stripped row
+                tw_row = own_by_id[twin[r["binary_id"]]]      # the unstripped twin's row
+                tw_claim = next((d for d in tw_row["detected"] if d["family"] == c["family"]), None)   # the twin's claim for this family
+                stand_in = sorted(hosts_of(tw_claim) - hosts_of(c)) if tw_claim else []   # the twin's hosts this row lacks
+                findings[key] = f"placeholder {h} on {r['binary_id']} ({c['family']}): twin names {stand_in}"
+            else:                                             # a host outside every class
+                findings[key] = f"unknown host {h!r} on {r['binary_id']} ({c['family']})"
+for h, n in sorted(tally.items(), key=lambda x: (-x[1], x[0])):   # the tally, most-named first
+    print(f"   host {n:5d}  {h}")                             # printed so the log can quote it
+for line in findings.values():                                # each finding
+    print(f"   finding: {line}")                              # printed, never a stop (ruling 65)
+passed("host_list", f"{len(tally)} distinct hosts; {len(findings)} findings")
+
+# 9. qed_apis_twins -- a traced held-out row's imported APIs are its dev twin's
+n_traced = 0                                                  # traced pairs compared
+differing = []                                                # pairs whose qed_apis sets differ
+for bid, tw in dev_twin.items():                              # each held-out C1/C5 row and its dev twin
+    q, qt = qed_by_id.get(bid), qed_by_id.get(tw)             # the two QED rows
+    if q is None or qt is None:                               # a dynamic row with no QED row
+        sys.exit(f"{bid} or {tw}: no QED row")
+    if q["qed_phase"] != 3:                                   # only the rows that reached the trace
+        continue                                              # next pair
+    n_traced += 1                                             # count it
+    if set(q["qed_apis"]) != set(qt["qed_apis"]):             # the stable phase-2 set
+        differing.append(f"{bid} {sorted(q['qed_apis'])} vs {tw} {sorted(qt['qed_apis'])}")   # record both sets
+for line in differing:                                        # print every one
+    print(f"   mismatch: qed_apis differ: {line}")
+if differing:                                                 # any difference is a stop
+    sys.exit(f"qed_apis_twins: {len(differing)} of {n_traced} traced pairs differ")
+passed("qed_apis_twins", f"{n_traced} traced held-out pairs")
+
+# 10. baseline_vocabulary -- every baseline row speaks the contract's words; every QED row's phase and trace agree
+problems = []                                                 # one line per bad row
+phase_counts = Counter()                                      # qed_phase -> rows
+n_traces = 0                                                  # QED rows with a trace
+for r in findcrypt + qed:                                     # every baseline row
+    if r["status"] not in STATUSES:                           # one of the three outcomes
+        problems.append(f"{r['binary_id']} ({r['tool']}): status {r['status']!r}")
+for r in qed:                                                 # QED rows only
+    ph = r.get("qed_phase")                                   # how far the run got
+    if ph not in (1, 2, 3):                                   # the only phases that exist
+        problems.append(f"{r['binary_id']}: qed_phase {ph!r}")
+        continue                                              # next row
+    phase_counts[ph] += 1                                     # tally it
+    if r["qed_trace"]:                                        # a trace was written
+        n_traces += 1                                         # count it
+    if ph == 3 and not r["qed_trace"]:                        # reached phase 3 with nothing to show
+        problems.append(f"{r['binary_id']}: qed_phase 3 but qed_trace empty")
+    if ph < 3 and r["qed_trace"]:                             # a trace from a run that never reached phase 3
+        problems.append(f"{r['binary_id']}: qed_phase {ph} but qed_trace non-empty")
+for line in problems:                                         # print every one
+    print(f"   mismatch: {line}")
+if problems:                                                  # any is a stop
+    sys.exit(f"baseline_vocabulary: {len(problems)} bad rows")
+n_ok = sum(1 for r in findcrypt + qed if r["status"] == "ok")   # baseline rows that finished
+passed("baseline_vocabulary", f"{n_ok} ok; phases {phase_counts[1]} / {phase_counts[2]} / {phase_counts[3]}; {n_traces} traces")
+
+# 11. qed_library_pinned -- every QED row resolved its library under its own build path, or none at all
+problems = []                                                 # one line per bad row
+counts = Counter()                                            # field -> set / null tallies
+for r in qed:                                                 # every QED row
+    m = manifest[r["binary_id"]]                              # its manifest row
+    expect = f"corpus/lib/openssl-{m['library_build_id']}/"   # the only prefix a resolved path may have
+    must_be_null = m["linkage"] == "static" or m["program"] == "negative_nocrypto"   # no libcrypto is NEEDED on these
+    for field in ("ldd_libcrypto", "cryptolib"):              # the two paths the driver recorded
+        val = r.get(field)                                    # the path, or None
+        if val is None:                                       # nothing resolved
+            counts[field + " null"] += 1                      # tally it
+            continue                                          # next field
+        counts[field + " set"] += 1                           # tally it
+        if must_be_null:                                      # a path where none should exist
+            problems.append(f"{r['binary_id']}: {field} set on a row with no NEEDED libcrypto: {val}")
+        elif not val.startswith(expect):                      # resolved somewhere else -- the pin failed
+            problems.append(f"{r['binary_id']}: {field} {val!r} not under {expect}")
+for line in problems:                                         # print every one
+    print(f"   mismatch: {line}")
+if problems:                                                  # any is a stop
+    sys.exit(f"qed_library_pinned: {len(problems)} bad rows")
+passed("qed_library_pinned", f"ldd_libcrypto {counts['ldd_libcrypto set']} set / {counts['ldd_libcrypto null']} null; "
+                             f"cryptolib {counts['cryptolib set']} set / {counts['cryptolib null']} null")
+
+# 12. dynamic_row_evidence -- on a dynamic row the detector's evidence is the program's own bytes: banner and reachability only
+problems = []                                                 # one line per bad signal
+n_dynamic = 0                                                 # dynamic own rows checked
+n_with_claims = 0                                             # of those, rows carrying at least one claim
+for r in ours:                                                # every own row
+    if manifest[r["binary_id"]]["linkage"] != "dynamic":      # static rows carry the library and may fire anything
+        continue                                              # next row
+    n_dynamic += 1                                            # count it
+    if r["detected"]:                                         # the negative's dynamic rows carry no claim
+        n_with_claims += 1                                    # count it
+    for c in r["detected"]:                                   # each claim
+        for s in c["signals"]:                                # each signal
+            prefix = s.split(":", 1)[0]                       # the channel
+            if prefix not in DYNAMIC_PREFIXES:                # constants or function_id on a row with no library code
+                problems.append(f"{r['binary_id']} ({c['family']}): {s}")
+for line in problems:                                         # print every one
+    print(f"   mismatch: {line}")
+if problems:                                                  # any is a stop
+    sys.exit(f"dynamic_row_evidence: {len(problems)} bad signals")
+passed("dynamic_row_evidence", f"{n_dynamic} dynamic rows; {n_with_claims} with claims")
+
