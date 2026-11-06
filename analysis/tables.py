@@ -381,3 +381,50 @@ for bid, fam, want in tests:                                  # each known row
     if got != want:
         sys.exit(f"is_programs: {bid} [{fam}] got {got}, expected {want}")
 passed("is_programs", f"{len(tests)} known rows")
+
+# ---- Scoring (ruling 63): score_claim, score_row, guard ----------------------------------------
+
+def score_claim(claim, truth, linked):
+    """Ruling 63, steps 2-3: one claim -> tp / incidental / unattributed / fp."""
+    programs = is_programs(claim)                             # does the program itself use this family?
+    in_truth = claim["family"] in truth                       # does the manifest say the program uses it?
+    in_linked = claim["family"] in linked                     # is it library code linked in but never reached?
+
+    if programs and in_truth:                                 # the program's and used: a true positive
+        score = "tp"
+    elif not programs and in_linked:                          # not the program's, but linked in: correct about the file, not the program
+        score = "incidental"
+    elif not programs and in_truth:                           # used, but reachability could not tie it to the program: a miss at the row level
+        score = "unattributed"
+    else:                                                     # claimed as the program's and not used, or neither used nor linked: a false positive
+        score = "fp"
+    return score                                              # one of the four strings; also the key in score_row's dict
+
+def score_row(r, m):
+    """One own row -> six family lists: the four claim verdicts, plus fn and its unattributed subset."""
+    out = {"tp": [], "incidental": [], "fp": [], "unattributed": [], "fn": [], "fn_unattributed": []}   # verdict -> families; fn filled in the second pass
+    truth = {t["family"] for t in m["truth"]}                 # the families the program uses (manifest truth is a list of dicts)
+    linked = set(m["linked_not_reachable"] or [])             # families linked in but never reached; None on dynamic rows -> empty (a list of strings)
+
+    for claim in r["detected"]:                               # first pass: score each claim
+        verdict = score_claim(claim, truth, linked)           # one of the four verdicts
+        out[verdict].append(claim["family"])                  # file the family under it
+
+    for family in sorted(truth):                              # second pass: every used family must have a tp (sorted: deterministic output)
+        if family not in out["tp"]:                           # no tp claim covered it
+            out["fn"].append(family)                          # a false negative (the doc's "miss")
+            if family in out["unattributed"]:                 # evidence was found but could not be attributed
+                out["fn_unattributed"].append(family)         # the fn whose cause is reachability, not a silent channel
+    return out                                                # the row's scorecard
+
+tests = [                                                     # (binary_id, expected lists); a key left out means "expect none"
+    ("3.5.8-O2__rsa_sign_pss__C8", {"tp": {"RSA", "SHA-2"}, "incidental": {"ECC-P256", "DH", "AES", "DES", "TDEA"}}),   # static: RSA and SHA-2 used; the other five linked, never reached
+    ("3.5.8-O2__negative_nocrypto__C8", { }),                 # the negative claims nothing and uses nothing
+    ("3.5.8-O0__composite_tls__C1", { "tp": {"ECC-P256", "AES", "SHA-2"} }),   # dynamic: only the three used families can be claimed
+]
+for bid, want in tests:                                       # each known row
+    got = score_row(own_by_id[bid], manifest[bid])            # score it
+    for key in ("tp", "incidental", "fp", "unattributed", "fn", "fn_unattributed"):   # every list, listed or not
+        if set(got[key]) != set(want.get(key, set())):        # compared as sets: claim order is the detector's, not the rule's
+            sys.exit(f"score_row: {bid} [{key}] got {sorted(got[key])}, expected {sorted(want.get(key, set()))}")
+passed("score_row", f"{len(tests)} known rows")
