@@ -87,6 +87,7 @@ families_lists = {                             # the three vocabularies, by file
 }
 families = profile["families"]                 # the working list (assert 1 proves the three are equal)
 banners  = profile["banners"]                  # the request-name rows: pattern -> families (ruling 63 needs them)
+BANNER_RULES = [(re.compile(b["pattern"], re.IGNORECASE), set(b["families"])) for b in banners] # compiled once: (pattern, families) per banner row, case-insensitive as OpenSSL compares
 
 # ---- Twin lookups ------------------------------------------------------------------------------
 
@@ -348,3 +349,35 @@ if problems:                                                  # any is a stop
     sys.exit(f"dynamic_row_evidence: {len(problems)} bad signals")
 passed("dynamic_row_evidence", f"{n_dynamic} dynamic rows; {n_with_claims} with claims")
 
+def claim_for(binary_id, family):
+    """The one claim for a family on a binary's own row, or None if the row has no such claim."""
+    row = own_by_id[binary_id]                                # the own-detector results row
+    return next((d for d in row["detected"] if d["family"] == family), None)   # first claim with that family
+
+def request_families(request):
+    """The families a request string names under the profile's banner rows (case-insensitive, whole string)."""
+    out = set()                                               # the families
+    for pat, fams in BANNER_RULES:                            # each compiled banner row
+        if pat.match(request):                                # the request is one of this row's names
+            out.update(fams)                                  # its families count
+    return out                                                # union over every matching row
+
+def is_programs(claim):
+    """Ruling 63: is this family the program's? Reached from main itself, or through its own request's implementation."""
+    if "reachability:reachable:main" in claim["signals"]:     # an instruction in main uses the evidence
+        return True                                           # the program's
+    req = {s.split(":", 2)[2] for s in claim["signals"] if s.startswith("reachability:reachable_dispatch:")}   # every request this claim's evidence was reached through
+    return any(claim["family"] in request_families(q) for q in req)   # one of them is this family's own name
+
+# Known rows, one line each: verdict beside the expected value
+tests = [                                                     # (binary_id, family, expected)
+    ("3.5.8-O2__tdes_cbc__C8", "TDEA", True),                 # own request DES-EDE3-CBC -> TDEA
+    ("3.5.8-O2__tdes_cbc__C8", "DES",  False),                # same evidence, DES-EDE3-CBC is not a DES name
+    ("3.5.8-O2__dh_agree__C7", "RSA",  False),                # RSA reached only through the DH request (the RSAZ helpers, v20)
+]
+for bid, fam, want in tests:                                  # each known row
+    c = claim_for(bid, fam)                                   # the claim under test
+    got = is_programs(c) if c else None                       # its verdict, or None if the claim is absent
+    if got != want:
+        sys.exit(f"is_programs: {bid} [{fam}] got {got}, expected {want}")
+passed("is_programs", f"{len(tests)} known rows")
