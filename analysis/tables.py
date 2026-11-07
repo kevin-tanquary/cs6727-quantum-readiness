@@ -196,6 +196,7 @@ passed("own_vocabulary", f"{n_claims} claims over {len(ours)} rows")
 own_by_id = {r["binary_id"]: r for r in ours}                 # binary_id -> own row (assert 4 proved one each)
 qed_by_id = {r["binary_id"]: r for r in qed}                  # binary_id -> QED row
 fc_by_id  = {r["binary_id"]: r for r in findcrypt}            # binary_id -> findcrypt row
+corpus    = [m for m in manifest.values() if not m["probe"]]  # the 240 rows every table is over
 
 def reach_labels(claim):
     """The claim's reachability labels, with every reachable:<host> reduced to main / other."""
@@ -523,3 +524,31 @@ for r in qed:                                                                   
 if outcomes["trace"] != n_traces or outcomes["crashed"] != 0 or outcomes["not_attempted"] != 0:  # the three pinned counts; no_trace is what remains
     sys.exit(f"qed_outcome: {dict(outcomes)}, expected trace {n_traces}, crashed 0, not_attempted 0")
 passed("qed_outcome", f"{outcomes['trace']} trace / {outcomes['no_trace']} no_trace / {outcomes['crashed']} crashed / {outcomes['not_attempted']} not_attempted")
+
+def denominator(split, config, family):
+    """purpose: the d in n/d -- how many programs in this split and configuration use this family"""
+    count = 0
+    for m in corpus:
+        if m["split"] == split and m["config"] == config and family in {t["family"] for t in m["truth"]}:
+            count += 1
+    return count
+
+def qv_denominator(split, config):
+    """purpose: QED's d -- how many binaries in this split and configuration use any Shor-broken family"""
+    count = 0
+    for m in corpus:
+        if m["split"] == split and m["config"] == config and truth_any_qv(m):
+            count += 1
+    return count
+
+# Guard: the same fifteen programs sit in every configuration, so every configuration gives one answer
+expected = {"SHA-2": 6, "RSA": 3, "ECC-P256": 3, "AES": 3, "DH": 2, "DES": 1, "TDEA": 1}   # typed here only: a guard's known answer
+configs = sorted({(m["split"], m["config"]) for m in corpus})                              # the 16 (split, config) pairs, derived; sorted so a failure names the same one every run
+for split, config in configs:
+    got = {fam: denominator(split, config, fam) for fam in families}
+    if got != expected:
+        sys.exit(f"denominator: {split} {config} got {got}, expected {expected}")
+    qv = qv_denominator(split, config)
+    if qv != 8:
+        sys.exit(f"qv_denominator: {split} {config} got {qv}, expected 8")
+passed("denominator", f"{len(configs)} configurations; {sum(expected.values())} pairs, 8 QV each")
