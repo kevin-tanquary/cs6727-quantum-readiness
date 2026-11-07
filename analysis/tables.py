@@ -49,6 +49,7 @@ FINDCRYPT_MAP = [                                             # (compiled patter
     (re.compile(r"^(FGint_R[Ss][Aa]|RsaRef2_|RsaEuro_|LockBox_.*Rsa|CryptoPP_RsaFunction)"), {"RSA"}),         # 18 rules; R[Ss][Aa] because FGint spells RSAEncrypt and RsaDecrypt
     (re.compile(r"^(FGint_EC|FGint_FindPrimeGoodCurveAndPoint$)"),                         {"ECC-P256"}),      # 5 rules; the curve-and-point routine admitted by judgment, fires on no OpenSSL binary
 ]
+QV_FAMILIES = {"RSA", "ECC-P256", "DH"}                       # the Shor-broken families: QED's own definition of quantum-vulnerable (ruling 61; paper §VI-B)
 
 def load_jsonl(path):
     """Every line of a JSONL file as a parsed dict, in file order."""
@@ -490,3 +491,17 @@ for bid, want, want_dropped in tests:                                           
     if got["dropped"] != want_dropped:                                                                                       # the count must match exactly
         sys.exit(f"score_findcrypt_row: {bid} [dropped] got {got['dropped']}, expected {want_dropped}")
 passed("score_findcrypt_row", f"{len(tests)} known rows")
+
+def truth_any_qv(m):
+    """Ruling 61: does this program use a Shor-broken family? QED's per-binary ground truth."""
+    truth = {t["family"] for t in m["truth"]}   # manifest truth is a list of dicts
+    return bool(truth & QV_FAMILIES)            # True when a QV family is in truth
+
+# Guard (ruling 61): the eight asymmetric programs and no other
+qv_programs = {m["program"] for m in manifest.values() if not m["probe"] and truth_any_qv(m)}   # the 240 rows; a program is in or out whatever its configuration
+expected = {"rsa_sign_pss", "rsa_encrypt_oaep", "rsa_keygen", "ecdsa_sign", "ecdh_agree", "dh_agree", "dhparam_gen", "composite_tls"}   # typed here only: a guard's known answer
+if qv_programs != expected:                                                                     # compared as sets
+    sys.exit(f"truth_any_qv: programs {sorted(qv_programs)}, expected {sorted(expected)}")
+n_qv_rows = sum(1 for m in manifest.values() if not m["probe"] and truth_any_qv(m))             # the QV rows over the 240: 8 programs x 16 configurations
+n_programs = len({m["program"] for m in manifest.values() if not m["probe"]})                   # distinct programs over the 240: 15, derived
+passed("truth_any_qv", f"{len(qv_programs)} of {n_programs} programs; {n_qv_rows} of {n_probe_false} rows")
