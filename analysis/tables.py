@@ -39,6 +39,16 @@ DYNAMIC_PREFIXES = {"banner", "reachability"}                 # the only channel
 # held-out C5 is program -O2, so its twin is the 3.5.8-O2 build's C5.
 HELDOUT_DEV_BUILD = {"C1": "3.5.8-O0", "C5": "3.5.8-O2"}      # held-out config -> dev library_build_id of its twin
 
+# findcrypt rule name -> families (ruling 62). Patterns on the rule name, applied with re.match; a name
+# matching nothing is dropped and counted, never a false positive. 40 of the 126 names map; 86 are out of
+# vocabulary; no rule names DH. Written against the 126 names of findcrypt3.rules at 65c2315c (3-5 Nov log §2.10).
+FINDCRYPT_MAP = [                                             # (compiled pattern, families) -- union over every matching pattern
+    (re.compile(r"^(RijnDael_|DCP_RIJNDAEL_)"),                                            {"AES"}),           # 8 rules: the AES tables, S-boxes and round constants
+    (re.compile(r"^SHA(256|512)_Constants$"),                                              {"SHA-2"}),         # 2 rules; the $ and the alternation keep SHA1_Constants out
+    (re.compile(r"^(DES_Long|DES_sbox|DES_pbox_long|DCP_DES_|FlyUtilsCnDES_)"),            {"DES", "TDEA"}),   # 7 rules; one shared table (SPtrans) both families run through
+    (re.compile(r"^(FGint_R[Ss][Aa]|RsaRef2_|RsaEuro_|LockBox_.*Rsa|CryptoPP_RsaFunction)"), {"RSA"}),         # 18 rules; R[Ss][Aa] because FGint spells RSAEncrypt and RsaDecrypt
+    (re.compile(r"^(FGint_EC|FGint_FindPrimeGoodCurveAndPoint$)"),                         {"ECC-P256"}),      # 5 rules; the curve-and-point routine admitted by judgment, fires on no OpenSSL binary
+]
 
 def load_jsonl(path):
     """Every line of a JSONL file as a parsed dict, in file order."""
@@ -184,6 +194,7 @@ passed("own_vocabulary", f"{n_claims} claims over {len(ours)} rows")
 
 own_by_id = {r["binary_id"]: r for r in ours}                 # binary_id -> own row (assert 4 proved one each)
 qed_by_id = {r["binary_id"]: r for r in qed}                  # binary_id -> QED row
+fc_by_id  = {r["binary_id"]: r for r in findcrypt}            # binary_id -> findcrypt row
 
 def reach_labels(claim):
     """The claim's reachability labels, with every reachable:<host> reduced to main / other."""
@@ -428,3 +439,54 @@ for bid, want in tests:                                       # each known row
         if set(got[key]) != set(want.get(key, set())):        # compared as sets: claim order is the detector's, not the rule's
             sys.exit(f"score_row: {bid} [{key}] got {sorted(got[key])}, expected {sorted(want.get(key, set()))}")
 passed("score_row", f"{len(tests)} known rows")
+
+def map_findcrypt(reported):
+    """Ruling 62: one findcrypt row's rule names -> (the families they mean, how many names meant nothing)."""
+    families = set()                        # the families the row's rules name, as a union
+    dropped = 0                             # names the map does not know: counted, never scored
+
+    for name in reported:                   # the row's fired rule names, already sorted by the driver
+        hit = False                         # did any pattern know this name?
+        for pattern, fams in FINDCRYPT_MAP: # the five ruling-62 entries
+            if pattern.match(name):         # the name starts the way this pattern says
+                families.update(fams)       # union: a name may mean two families (DES_Long -> DES and TDEA)
+                hit = True                  # known
+        if not hit:                         # no pattern knew this name
+            dropped += 1                    # out of vocabulary: counted, never a false positive
+    return (families, dropped)              # the set and the count
+
+def score_findcrypt_row(fc_row, m):
+    """One findcrypt row -> four family lists plus the dropped count. Like score_row, but no is_programs test: findcrypt has no reachability (§2.2 step 3)."""
+    out = {"tp": [], "incidental": [], "fp": [], "fn": [], "dropped": 0}   # verdict -> families; fn filled in the second pass; dropped is a number
+    truth = {t["family"] for t in m["truth"]}                              # the families the program uses (manifest truth is a list of dicts)
+    linked = set(m["linked_not_reachable"] or [])                          # families linked in but never reached; [] on the negative's static rows
+    mapped, dropped = map_findcrypt(fc_row["reported"])                    # what findcrypt's rules mean, and how many meant nothing
+
+    for family in sorted(mapped):             # first pass: score what findcrypt said (sorted: deterministic output)
+        if family in truth:                   # used by the program
+            out["tp"].append(family)          # a true positive
+        elif family in linked:                # in the image, never reached
+            out["incidental"].append(family)  # correct about the file, not the program
+        else:                                 # not in the file at all
+            out["fp"].append(family)          # a false positive
+
+    for family in sorted(truth):              # second pass: every used family must have a tp
+        if family not in out["tp"]:           # no rule covered it
+            out["fn"].append(family)          # a false negative: no rule for it, or the rule was silent
+    out["dropped"] = dropped                  # the out-of-vocabulary count, carried beside the cell
+    return out                                # the row's scorecard
+
+# Known rows, one line each (ruling 62): the scored lists and the dropped count beside the expected values
+tests = [                                                                                                      # (binary_id, expected lists, expected drop)
+    ("3.5.8-O2__rsa_sign_pss__C7", {"tp": {"SHA-2"}, "incidental": {"AES", "DES", "TDEA"}, "fn": {"RSA"}}, 9), # unstripped: OpenSSL_DSA reads .symtab and is the ninth drop
+    ("3.5.8-O2__rsa_sign_pss__C8", {"tp": {"SHA-2"}, "incidental": {"AES", "DES", "TDEA"}, "fn": {"RSA"}}, 8), # stripped twin: OpenSSL_DSA silent, one fewer drop
+    ("3.5.8-O2__negative_nocrypto__C7", { }, 1),                                                               # nothing maps; CRC32_poly_Constant is the one drop
+]
+for bid, want, want_dropped in tests:                                                                                        # each known row
+    got = score_findcrypt_row(fc_by_id[bid], manifest[bid])                                                                  # score it
+    for key in ("tp", "incidental", "fp", "fn"):                                                                             # every list, listed or not
+        if set(got[key]) != want.get(key, set()):                                                                            # compared as sets; a key left out means "expect none"
+            sys.exit(f"score_findcrypt_row: {bid} [{key}] got {sorted(got[key])}, expected {sorted(want.get(key, set()))}")
+    if got["dropped"] != want_dropped:                                                                                       # the count must match exactly
+        sys.exit(f"score_findcrypt_row: {bid} [dropped] got {got['dropped']}, expected {want_dropped}")
+passed("score_findcrypt_row", f"{len(tests)} known rows")
