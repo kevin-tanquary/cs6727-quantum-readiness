@@ -505,3 +505,21 @@ if qv_programs != expected:                                                     
 n_qv_rows = sum(1 for m in manifest.values() if not m["probe"] and truth_any_qv(m))             # the QV rows over the 240: 8 programs x 16 configurations
 n_programs = len({m["program"] for m in manifest.values() if not m["probe"]})                   # distinct programs over the 240: 15, derived
 passed("truth_any_qv", f"{len(qv_programs)} of {n_programs} programs; {n_qv_rows} of {n_probe_false} rows")
+
+def qed_outcome(row):
+    """Ruling 69: one QED row -> trace / no_trace / crashed / not_attempted."""
+    if row["status"] != "ok":   # a timeout, a kill, a Python error, or never run
+        return row["status"]    # crashed or not_attempted, as the driver wrote it
+    if row["qed_trace"]:        # phase 3 reached and a path from main written
+        return "trace"          # the cell Table 1 reads: a trace exists
+    return "no_trace"           # ran and found nothing: stopped at phase 1 or 2, a measured zero
+
+# Guard (ruling 69): the four counts over the 240 non-probe QED rows
+outcomes = Counter()                                                                             # outcome -> rows
+for r in qed:                                                                                    # every QED row
+    if manifest[r["binary_id"]]["probe"]:                                                        # none exist for QED; the habit is the point
+        continue                                                                                 # next row
+    outcomes[qed_outcome(r)] += 1                                                                # tally it
+if outcomes["trace"] != n_traces or outcomes["crashed"] != 0 or outcomes["not_attempted"] != 0:  # the three pinned counts; no_trace is what remains
+    sys.exit(f"qed_outcome: {dict(outcomes)}, expected trace {n_traces}, crashed 0, not_attempted 0")
+passed("qed_outcome", f"{outcomes['trace']} trace / {outcomes['no_trace']} no_trace / {outcomes['crashed']} crashed / {outcomes['not_attempted']} not_attempted")
