@@ -761,3 +761,62 @@ for c in configs_of("dev"):                                   # each configurati
     n_cells += len(column)                                    # count the cells
     n_full += sum(1 for n, d in column if n == d)             # count the full ones
 passed("table2", f"{len(families)} families x {len(configs_of('dev'))} configurations; columns sum to Table 1; {n_full} of {n_cells} cells full")
+
+# ---- Table 3a: false positives and precision ----------------------------------------------------
+
+def fp_counts(split, config):
+    """One configuration's false positives and true positives for the three tools, plus findcrypt's drops."""
+    rows = rows_in(split, config)                             # the group's 15 binaries, the negative included
+    ours_tp = sum(len(scores[m["binary_id"]]["tp"]) for m in rows)   # own claims that are right
+    ours_fp = sum(len(scores[m["binary_id"]]["fp"]) for m in rows)   # own claims that are wrong; incidentals are neither
+    traced = [m for m in rows if qed_outcome(qed_by_id[m["binary_id"]]) == "trace"]   # binaries QED flagged
+    qed_tp = sum(1 for m in traced if truth_any_qv(m))        # flagged, and truly quantum-vulnerable
+    qed_fp = len(traced) - qed_tp                             # flagged, but no RSA, ECC-P256 or DH in truth
+    if linkage_of(split, config) == "static":                 # findcrypt was run on static binaries only
+        fc = (sum(len(fc_scores[m["binary_id"]]["fp"]) for m in rows),   # findcrypt families that are wrong
+              sum(len(fc_scores[m["binary_id"]]["tp"]) for m in rows),   # findcrypt families that are right
+              sum(fc_scores[m["binary_id"]]["dropped"] for m in rows))   # labels outside the vocabulary: counted, never scored
+    else:                                                     # dynamic: not run
+        fc = None                                             # no value at all
+    return {"ours": (ours_fp, ours_tp), "qed": (qed_fp, qed_tp), "fc": fc}   # (fp, tp) per tool; findcrypt adds dropped
+
+def precision_cell(fp, tp):
+    """A Table 3a cell: the FP count, with precision as n/d in parentheses."""
+    if tp + fp == 0:                                          # the tool claimed nothing here
+        return f"{fp} ({DASH})"                               # precision has nothing to divide by
+    return f"{fp} ({cell(tp, tp + fp)})"                      # right claims over all scored claims
+
+def fp_table(title, split):
+    """The false-positive table for one split, as markdown lines."""
+    lines = [title, "",                                       # the heading and a blank line
+             "| Config | Ours | QED | findcrypt-yara | findcrypt dropped |",   # the column headers
+             "|---|---|---|---|---|"]                         # the markdown separator
+    for c in configs_of(split):                               # one row per configuration, in table order
+        k = fp_counts(split, c)                               # the row's numbers
+        if k["fc"] is not None:                               # static: findcrypt has a cell and a drop count
+            fc_cell, drop_cell = precision_cell(k["fc"][0], k["fc"][1]), str(k["fc"][2])
+        else:                                                 # dynamic: not run
+            fc_cell, drop_cell = DASH, DASH
+        lines.append(f"| {CONFIG_LABELS[c]} | {precision_cell(*k['ours'])} | {precision_cell(*k['qed'])} | {fc_cell} | {drop_cell} |")   # the finished row
+    lines += ["",                                             # a blank line under the table
+              f"Cell: false positives, with precision in parentheses as true positives over (true + false positives); {DASH} = not run, or no claim to take a precision over. "
+              "Incidental detections are not false positives and are in neither number (Table 3b). "
+              "Dropped: findcrypt labels outside the seven families, counted beside the cell and never scored. QED is scored per binary.",
+              ""]                                             # and one after the note
+    return lines                                              # the caller collects them
+
+# Table 3a: the development split
+table3a = fp_table("### Table 3a — False positives and precision (OpenSSL 3.5, development split)", "dev")   # the lines
+out_lines += table3a                                          # collected for the file write
+for line in table3a:                                          # TEMPORARY: shown until the file write lands
+    print(line)
+
+# Guard: no tool has a false positive on the development split (the logged expectation)
+t3a = {c: fp_counts("dev", c) for c in configs_of("dev")}     # config -> the row's numbers
+fp_ours = sum(k["ours"][0] for k in t3a.values())             # own false positives, whole table
+fp_qed = sum(k["qed"][0] for k in t3a.values())               # QED false positives, whole table
+fp_fc = sum(k["fc"][0] for k in t3a.values() if k["fc"] is not None)       # findcrypt false positives, static rows
+dropped_fc = sum(k["fc"][2] for k in t3a.values() if k["fc"] is not None)  # findcrypt drops, static rows
+if (fp_ours, fp_qed, fp_fc) != (0, 0, 0):                     # typed here only: a guard's known answer
+    sys.exit(f"table3a: FP ours {fp_ours}, QED {fp_qed}, findcrypt {fp_fc}; expected 0, 0, 0")
+passed("table3a", f"FP ours {fp_ours} / QED {fp_qed} / findcrypt {fp_fc}; findcrypt dropped {dropped_fc}")
