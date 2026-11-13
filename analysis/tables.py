@@ -4,17 +4,22 @@
 Reads five files and nothing else: corpus/manifest.jsonl, results/results.jsonl,
 detector/signatures.toml, detector/profile.toml, corpus/generator.toml (ruling 66).
 Never a log, a driver or a Ghidra project. Every cell is computed; none is typed.
-This is the loader; the twelve asserts, the scoring functions and the tables follow.
+In order: the loader, twelve asserts, the scoring functions with their guards, then
+Tables 1-4, 7 and 8, each with its guard, and one write of the output.
+The output's first line names this script's commit (-dirty unless only results/ differs)
+and the results counts. Standard library only.
 """
 
 import json                                                   # the two JSONL files
 import re                                                     # placeholder host names
+import subprocess                                             # git, for the output file's first line
 import sys                                                    # sys.exit on a refusal
 import tomllib                                                # the three TOML files (stdlib, Python 3.11+)
 from collections import Counter                               # the host tally
 
 MANIFEST   = "corpus/manifest.jsonl"                          # one row per binary: what it is and its truth
 RESULTS    = "results/results.jsonl"                          # one row per (binary, tool) run
+OUTPUT     = "results/tables.md"                              # the one file this script writes
 GENERATOR  = "corpus/generator.toml"                          # the generator config: carries `families`
 SIGNATURES = "detector/signatures.toml"                       # the constant-scan list: carries `families`
 PROFILE    = "detector/profile.toml"                          # the library profile: `families` and the [[banners]] rows
@@ -698,8 +703,6 @@ def recall_table(title, split):
 # Table 1: the development split
 table1 = recall_table("### Table 1 — Headline: detection rate by tool × configuration (OpenSSL 3.5, development split)", "dev")   # the lines
 out_lines += table1                                           # collected for the file write
-for line in table1:                                           # TEMPORARY: shown until the file write lands
-    print(line)
 
 # Guard: Table 1 against the logged numbers (6 Nov log §8)
 t1 = {c: recall_counts("dev", c) for c in configs_of("dev")}  # config -> the row's numbers
@@ -747,8 +750,6 @@ def family_table(title, split):
 # Table 2: the development split
 table2 = family_table("### Table 2 — Per-family survival (own detector; OpenSSL 3.5, development split)", "dev")   # the lines
 out_lines += table2                                           # collected for the file write
-for line in table2:                                           # TEMPORARY: shown until the file write lands
-    print(line)
 
 # Guard: each column of Table 2 adds up to Table 1's Ours n for that configuration
 n_cells = 0                                                   # cells checked
@@ -794,9 +795,9 @@ def fp_table(title, split):
     for c in configs_of(split):                               # one row per configuration, in table order
         k = fp_counts(split, c)                               # the row's numbers
         if k["fc"] is not None:                               # static: findcrypt has a cell and a drop count
-            fc_cell, drop_cell = precision_cell(k["fc"][0], k["fc"][1]), str(k["fc"][2])
+            fc_cell, drop_cell = precision_cell(k["fc"][0], k["fc"][1]), str(k["fc"][2])   # FP with precision, and the drop count
         else:                                                 # dynamic: not run
-            fc_cell, drop_cell = DASH, DASH
+            fc_cell, drop_cell = DASH, DASH                   # two dashes
         lines.append(f"| {CONFIG_LABELS[c]} | {precision_cell(*k['ours'])} | {precision_cell(*k['qed'])} | {fc_cell} | {drop_cell} |")   # the finished row
     lines += ["",                                             # a blank line under the table
               f"Cell: false positives, with precision in parentheses as true positives over (true + false positives); {DASH} = not run, or no claim to take a precision over. "
@@ -808,8 +809,6 @@ def fp_table(title, split):
 # Table 3a: the development split
 table3a = fp_table("### Table 3a — False positives and precision (OpenSSL 3.5, development split)", "dev")   # the lines
 out_lines += table3a                                          # collected for the file write
-for line in table3a:                                          # TEMPORARY: shown until the file write lands
-    print(line)
 
 # Guard: no tool has a false positive on the development split (the logged expectation)
 t3a = {c: fp_counts("dev", c) for c in configs_of("dev")}     # config -> the row's numbers
@@ -856,8 +855,6 @@ def incidental_table(title, split):
 # Table 3b: the development split
 table3b = incidental_table("### Table 3b — Incidental detection (static configurations; OpenSSL 3.5, development split)", "dev")   # the lines
 out_lines += table3b                                          # collected for the file write
-for line in table3b:                                          # TEMPORARY: shown until the file write lands
-    print(line)
 
 # Guard: one binary left out per configuration, and findcrypt's count is the logged one
 static_cfgs = [c for c in configs_of("dev") if linkage_of("dev", c) == "static"]   # the table's rows
@@ -936,8 +933,6 @@ def signal_table(title, split):
 # Table 4, parts 1 and 2: the development split
 table4 = signal_table("### Table 4 — Signal source attribution (own detector; OpenSSL 3.5, development split)", "dev")   # the lines
 out_lines += table4                                           # collected for the file write
-for line in table4:                                           # TEMPORARY: shown until the file write lands
-    print(line)
 
 # Guard: Table 4's claims are Table 1's true positives, and the reachability row is full
 dev_claims = tp_claims([m for m in corpus if m["split"] == "dev"], scores)   # every dev true-positive claim
@@ -985,8 +980,6 @@ table4p += ["",                                               # a blank line und
             "The probe binaries were scored against the -O2 Function ID database; their twins against the database of their own level.",
             ""]                                               # and one after the note
 out_lines += table4p                                          # collected for the file write
-for line in table4p:                                          # TEMPORARY: shown until the file write lands
-    print(line)
 
 # Guard: the probe carries the families the tables doc says, and Function ID is silent on all of them
 probe_d = [signal_counts(probe_claims, "function_id", fams)[1] for _, fams in TABLE4_COLUMNS]   # true-positive claims per column
@@ -1004,8 +997,6 @@ table7 += ["C1 on this split is a program built -O0 against a library built -O2.
            "so those two rows repeat Table 1; the version test is C7 and C8.",
            ""]                                                # the sentence that explains the two dynamic rows
 out_lines += table7                                           # collected for the file write
-for line in table7:                                           # TEMPORARY: shown until the file write lands
-    print(line)
 
 # Guard: the held-out dynamic rows equal Table 1's, tool by tool
 t7 = {c: recall_counts("heldout", c) for c in configs_of("heldout")}   # config -> the row's numbers
@@ -1022,6 +1013,44 @@ h_qed = sum(k["qed"][0] for k in t7.values())                 # QED traces, whol
 h_fc_n = sum(k["fc"][0] for k in t7.values() if k["fc"] is not None)   # findcrypt pairs found, static rows
 h_fc_d = sum(k["fc"][1] for k in t7.values() if k["fc"] is not None)   # findcrypt pairs possible, static rows
 passed("table7", f"Ours {h_n}/{h_d}; QED {h_qed} traces; findcrypt {h_fc_n}/{h_fc_d}; {n_same} dynamic configurations equal Table 1's")
+
+# ---- Table 7, second part: Function ID names kept across the version change --------------------
+
+def fid_names(binary_id, family):
+    """How many distinct Function ID function names the row's claim for this family carries."""
+    claim = claim_for(binary_id, family)                      # the claim, true positive or incidental
+    if claim is None:                                         # the row does not claim the family
+        return 0                                              # no names
+    return len({s for s in claim["signals"] if s.startswith("function_id:")})   # distinct matched function names
+
+def fid_kept(config, family):
+    """Names on a held-out static row over names on the same program's dev row: one answer for every OpenSSL program."""
+    pairs = set()                                             # the (held-out, dev) counts seen across programs
+    for m in rows_in("heldout", config):                      # each held-out binary of the configuration
+        if not m["providers"]:                                # the negative links no library
+            continue                                          # next binary
+        tw = dev_twin_of_probe(m)                             # the dev row with the same program, configuration and library level
+        pairs.add((fid_names(m["binary_id"], family), fid_names(tw["binary_id"], family)))   # this program's counts
+    if len(pairs) != 1:                                       # the counts are the library's, so every program must agree
+        sys.exit(f"fid_kept: {config} {family} differs across programs: {sorted(pairs)}")
+    return sorted(pairs)[0]                                   # n (3.3.1) and d (3.5.8)
+
+fid_cfgs = [c for c in configs_of("heldout") if linkage_of("heldout", c) == "static"]   # the version-transfer rows: C7, C8
+table7b = ["| Family | " + " | ".join(fid_cfgs) + " |",        # the column headers
+           "|---|" + "---|" * len(fid_cfgs)]                  # the markdown separator
+for fam in families:                                          # one row per family
+    cells = []                                                # the row's cells
+    for c in fid_cfgs:                                        # each static held-out configuration
+        n, d = fid_kept(c, fam)                               # names kept, names on the dev row
+        cells.append(f"{cell(n, d)} ({100 * n / d:.0f} %)")   # n/d first, the percentage beside it
+    table7b.append(f"| {fam} | " + " | ".join(cells) + " |")  # the finished row
+table7b += ["",                                               # a blank line under the table
+            "Function ID across the version change: distinct matched function names in the family's claim on the 3.3.1 row, "
+            "over the same program's 3.5.8 row at the same configuration, both against the 3.5.8 -O2 database. "
+            "The same for every program that links OpenSSL. A count of names, not of bookmarks; DES and TDEA share one core and read alike.",
+            ""]                                               # and one after the note
+out_lines += table7b                                          # collected for the file write
+passed("table7_fid", "; ".join(f"{fam} {cell(*fid_kept(fid_cfgs[0], fam))}" for fam in families) + f" on {fid_cfgs[0]}")
 
 # ---- Table 8: analysis cost ----------------------------------------------------------------------
 
@@ -1080,11 +1109,24 @@ table8 = ["### Table 8 — Analysis cost", "",                  # the heading an
           f"Over all {len(p3_all)} traced rows of both splits the phase-3 peak is {max(p3_all)} MB.",
           ""]                                                 # and one after the note
 out_lines += table8                                           # collected for the file write
-for line in table8:                                           # TEMPORARY: shown until the file write lands
-    print(line)
 
 # Guard: the phase-3 memory figure is the logged one (tables doc v22, Table 8 note)
 if max(p3_all) != 201:                                        # typed here only: a guard's known answer
     sys.exit(f"table8: phase-3 peak {max(p3_all)} MB over {len(p3_all)} rows, expected 201")
 passed("table8", f"rows ours {len(ours_held)} held-out + {len(ours_dev)} dev / QED early {len(qed_early)} / QED phase 3 {len(qed_p3)} / findcrypt {len(fc_dev)}; "
                  f"phase-3 peak {max(p3_all)} MB over {len(p3_all)} traced rows")
+
+# ---- Output: one file, written once ---------------------------------------------------------------
+
+def script_version():
+    """This script's commit as git:<hash>, with -dirty when anything outside results/ is modified or untracked."""
+    head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()   # the commit the tree is at
+    status = subprocess.run(["git", "status", "--porcelain"], capture_output=True, text=True).stdout.splitlines()  # one line per changed or untracked path
+    dirty = [line for line in status if not line[3:].startswith("results/")]   # results/ is output, not code (the harness's rule)
+    return f"git:{head}" + ("-dirty" if dirty else "")        # the provenance string
+
+first_line = (f"Generated by analysis/tables.py at {script_version()}; {RESULTS}: {len(results_rows)} rows = "
+              f"{len(ours)} ours + {len(findcrypt)} findcrypt-yara + {len(qed)} qed.")   # which code and which data made the tables
+with open(OUTPUT, "w", encoding="utf-8") as f_hand:           # the file is replaced whole on every run
+    f_hand.write("\n".join([first_line, ""] + out_lines) + "\n")   # the first line, a blank line, then every table in order
+print(f"wrote {OUTPUT}: {len(out_lines) + 2} lines; {first_line}")   # the last receipt line
