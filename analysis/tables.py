@@ -1022,3 +1022,69 @@ h_qed = sum(k["qed"][0] for k in t7.values())                 # QED traces, whol
 h_fc_n = sum(k["fc"][0] for k in t7.values() if k["fc"] is not None)   # findcrypt pairs found, static rows
 h_fc_d = sum(k["fc"][1] for k in t7.values() if k["fc"] is not None)   # findcrypt pairs possible, static rows
 passed("table7", f"Ours {h_n}/{h_d}; QED {h_qed} traces; findcrypt {h_fc_n}/{h_fc_d}; {n_same} dynamic configurations equal Table 1's")
+
+# ---- Table 8: analysis cost ----------------------------------------------------------------------
+
+def median(values):
+    """The middle value of a list of numbers, or None for an empty list."""
+    s = sorted(values)                                        # in order
+    if not s:                                                 # nothing to take a median of
+        return None                                           # the caller writes a dash
+    mid = len(s) // 2                                         # the middle position
+    return s[mid] if len(s) % 2 else (s[mid - 1] + s[mid]) / 2   # odd: the middle one; even: the mean of the middle two
+
+def is_dev(r):
+    """Is this results row for a development-split corpus binary?"""
+    m = manifest[r["binary_id"]]                              # the binary's manifest row
+    return m["split"] == "dev" and not m["probe"]             # probes are dev too, but not in the corpus
+
+def time_cell(values):
+    """A Table 8 time cell: median seconds, with the number of rows in parentheses."""
+    med = median(values)                                      # the median, or None
+    return DASH if med is None else f"{med:.1f} (n={len(values)})"   # no rows: a dash
+
+def cost_line(label, rows, peak_keys):
+    """One Table 8 line: median seconds by linkage, and the largest memory figure."""
+    by = {"dynamic": [], "static": []}                        # linkage -> the rows' wall times
+    for r in rows:                                            # each results row
+        by[manifest[r["binary_id"]]["linkage"]].append(r["wall_s"])   # file its time under its linkage
+    peaks = [r[k] for r in rows for k in peak_keys if k in r] # every memory figure the rows carry; a phase not reached has no key
+    peak_cell = f"{max(peaks)} MB" if peaks else DASH         # a high-water mark, so the maximum is the honest number
+    return f"| {label} | {time_cell(by['dynamic'])} | {time_cell(by['static'])} | {peak_cell} |"   # the finished line
+
+def versions(rows):
+    """The distinct tool_version values on a set of rows, as text."""
+    return ", ".join(sorted({r["tool_version"] for r in rows}))   # read from the rows, never typed
+
+ours_dev = [r for r in ours if is_dev(r)]                     # own rows, development split
+ours_held = [r for r in ours if manifest[r["binary_id"]]["split"] == "heldout"]   # own rows, held-out split
+qed_dev = [r for r in qed if is_dev(r)]                       # QED rows, development split
+fc_dev = [r for r in findcrypt if is_dev(r)]                  # findcrypt rows, development split
+qed_early = [r for r in qed_dev if r["qed_phase"] <= 2]       # QED runs that stopped before the trace
+qed_p3 = [r for r in qed_dev if r["qed_phase"] == 3]          # QED runs that reached the angr trace
+p3_all = [r["peak_rss_mb_phase3"] for r in qed if r["qed_phase"] == 3 and "peak_rss_mb_phase3" in r]   # phase-3 memory over every traced row, both splits
+
+table8 = ["### Table 8 — Analysis cost", "",                  # the heading and a blank line
+          "| Tool | Median s/binary (dynamic) | Median s/binary (static) | Peak RSS |",   # the column headers
+          "|---|---|---|---|",                                # the markdown separator
+          cost_line(f"Ours — held-out split, first analysis ({versions(ours_held)})", ours_held, ["peak_rss_mb"]),   # includes Ghidra's analysis
+          cost_line(f"Ours — development split, re-extract from cached projects ({versions(ours_dev)})", ours_dev, ["peak_rss_mb"]),   # the channels only
+          cost_line("QED (phases 1–2)", qed_early, ["peak_rss_mb_phase1", "peak_rss_mb_phase2"]),   # runs that stopped early
+          cost_line("QED (phase 3, angr)", qed_p3, ["peak_rss_mb_phase3"]),   # runs that traced
+          cost_line("findcrypt-yara", fc_dev, ["peak_rss_mb"]),   # static rows only
+          "",                                                 # a blank line under the table
+          f"Median wall-clock seconds per binary, with the number of rows in parentheses; {DASH} = no such row. Peak RSS is the largest figure over the rows, a process high-water mark. "
+          "The two Ours lines are two kinds of run. The held-out rows are each binary's first analysis, Ghidra's own analysis included; one of them was later re-extracted and carries the second version shown. "
+          "The development rows were re-extracted from cached Ghidra projects, so their time is the detector's channels alone. A results row does not record which kind of run wrote it; that rests on the progress logs. "
+          "The QED and findcrypt-yara lines are over the development split, and the two QED lines are split by how far the run got, not by timing a phase. "
+          f"Over all {len(p3_all)} traced rows of both splits the phase-3 peak is {max(p3_all)} MB.",
+          ""]                                                 # and one after the note
+out_lines += table8                                           # collected for the file write
+for line in table8:                                           # TEMPORARY: shown until the file write lands
+    print(line)
+
+# Guard: the phase-3 memory figure is the logged one (tables doc v22, Table 8 note)
+if max(p3_all) != 201:                                        # typed here only: a guard's known answer
+    sys.exit(f"table8: phase-3 peak {max(p3_all)} MB over {len(p3_all)} rows, expected 201")
+passed("table8", f"rows ours {len(ours_held)} held-out + {len(ours_dev)} dev / QED early {len(qed_early)} / QED phase 3 {len(qed_p3)} / findcrypt {len(fc_dev)}; "
+                 f"phase-3 peak {max(p3_all)} MB over {len(p3_all)} traced rows")
