@@ -870,3 +870,84 @@ for c, k in t3b.items():                                      # each static conf
 ours_inc = sorted({k["ours"] for k in t3b.values()})          # the distinct own counts across the rows
 n_rows = sorted({k["rows"] for k in t3b.values()})            # the distinct denominators across the rows
 passed("table3b", f"{len(t3b)} static configurations; {n_rows} programs each; incidental ours {ours_inc} / findcrypt [45]")
+
+# ---- Table 4: which signal carried each family (own detector) -----------------------------------
+
+TABLE4_COLUMNS = [("RSA", {"RSA"}), ("ECC", {"ECC-P256"}), ("DH", {"DH"}),            # column heading -> the families under it
+                  ("AES", {"AES"}), ("SHA-2", {"SHA-2"}), ("DES/TDEA", {"DES", "TDEA"})]   # DES and TDEA share one column, as in the tables doc
+SIGNAL_ROWS = [("constants",    "Constant / table scan"),                             # signal prefix -> row heading, from the tables doc
+               ("function_id",  "Ghidra Function ID match"),
+               ("banner",       "Identifying strings (program request names)"),
+               ("reachability", "Reachability from `main`")]
+if set().union(*(fams for _, fams in TABLE4_COLUMNS)) != set(families):   # every family sits under exactly some column
+    sys.exit("TABLE4_COLUMNS: families differ from the vocabulary")
+if {p for p, _ in SIGNAL_ROWS} != PREFIXES:                   # every channel has a row, and no row is spare
+    sys.exit("SIGNAL_ROWS: prefixes differ from PREFIXES")
+
+def tp_claims(rows, cards):
+    """Every true-positive claim on the given rows, as the detector wrote it."""
+    out = []                                                  # the claims
+    for m in rows:                                            # each binary
+        for fam in cards[m["binary_id"]]["tp"]:               # each family scored a true positive on it
+            out.append(claim_for(m["binary_id"], fam))        # the claim itself, with its signals
+    return out                                                # one claim per (binary, family) pair found
+
+def signal_counts(claims, prefix, fams):
+    """Of the claims in these families, how many carry at least one signal from this channel."""
+    mine = [c for c in claims if c["family"] in fams]         # the column's claims
+    n = sum(1 for c in mine if any(s.startswith(prefix + ":") for s in c["signals"]))   # those the channel fired on
+    return (n, len(mine))                                     # n and d
+
+def signal_cells(claims, prefix):
+    """One signal's cells across the family columns."""
+    out = []                                                  # the cells, in column order
+    for _, fams in TABLE4_COLUMNS:                            # each family column
+        n, d = signal_counts(claims, prefix, fams)            # the cell's numbers
+        out.append(cell(n, d) if d else DASH)                 # no true positive in this column here: a dash, on purpose
+    return out                                                # six cells
+
+def signal_table(title, split):
+    """Table 4 for one split: signal x family, then the same by linkage and symbols class."""
+    heads = " | ".join(name for name, _ in TABLE4_COLUMNS)    # the six family headings
+    rows = [m for m in corpus if m["split"] == split]         # the split's binaries
+    claims = tp_claims(rows, scores)                          # every true-positive claim on them
+    lines = [title, "",                                       # the heading and a blank line
+             f"| Signal | {heads} |",                         # part 1 column headers
+             "|---|" + "---|" * len(TABLE4_COLUMNS)]          # the markdown separator
+    for prefix, label in SIGNAL_ROWS:                         # one row per channel
+        lines.append(f"| {label} | " + " | ".join(signal_cells(claims, prefix)) + " |")   # the finished row
+    lines += ["",                                             # a blank line under part 1
+              "Cell: of the family's true-positive claims, how many carry a signal from this channel. Signals overlap, so a column does not sum to its total. "
+              "The reachability row is full by construction: a claim is a true positive only when it carries a reachable label.",
+              "",                                             # a blank line before part 2
+              f"| Class | Signal | {heads} |",                # part 2 column headers
+              "|---|---|" + "---|" * len(TABLE4_COLUMNS)]     # the markdown separator
+    classes = sorted({(m["linkage"], m["stripped"]) for m in rows})   # the linkage x symbols classes, read from the manifest
+    for linkage, stripped in classes:                         # dynamic before static, unstripped before stripped
+        name = f"{linkage}-{'stripped' if stripped else 'unstripped'}"   # the class label
+        sub = tp_claims([m for m in rows if m["linkage"] == linkage and m["stripped"] == stripped], scores)   # the class's claims
+        for prefix, label in SIGNAL_ROWS:                     # one row per channel
+            lines.append(f"| {name} | {label} | " + " | ".join(signal_cells(sub, prefix)) + " |")   # the finished row
+    lines += ["",                                             # a blank line under part 2
+              "The same cell, within each linkage and symbols class.",
+              ""]                                             # and one after the note
+    return lines                                              # the caller collects them
+
+# Table 4, parts 1 and 2: the development split
+table4 = signal_table("### Table 4 — Signal source attribution (own detector; OpenSSL 3.5, development split)", "dev")   # the lines
+out_lines += table4                                           # collected for the file write
+for line in table4:                                           # TEMPORARY: shown until the file write lands
+    print(line)
+
+# Guard: Table 4's claims are Table 1's true positives, and the reachability row is full
+dev_claims = tp_claims([m for m in corpus if m["split"] == "dev"], scores)   # every dev true-positive claim
+t1_tp = sum(k["ours"][0] for k in t1.values())                # Table 1's own true positives
+if len(dev_claims) != t1_tp:                                  # the same pairs, counted two ways
+    sys.exit(f"table4: {len(dev_claims)} tp claims, Table 1 has {t1_tp}")
+col_d = []                                                    # each column's denominator, for the receipt
+for name, fams in TABLE4_COLUMNS:                             # each family column
+    n, d = signal_counts(dev_claims, "reachability", fams)    # the reachability cell
+    if n != d:                                                # a true positive with no reachability signal cannot exist
+        sys.exit(f"table4: reachability {name} is {n}/{d}, expected full")
+    col_d.append(d)                                           # keep the denominator
+passed("table4", f"{len(dev_claims)} tp claims; d per column {col_d}; reachability row full")
