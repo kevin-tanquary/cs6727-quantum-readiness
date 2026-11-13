@@ -996,3 +996,29 @@ if probe_d != [2, 0, 0, 2, 1, 1]:                             # typed here only:
 if any(probe_fid):                                            # the pre-registered result: no cross-level match on any family
     sys.exit(f"table4 probe: Function ID fired, per column {probe_fid}")
 passed("table4_probe", f"{len(probe_rows)} probe rows; d per column {probe_d}; Function ID 0 on every family")
+
+# ---- Table 7: the held-out split (OpenSSL 3.3.1) -------------------------------------------------
+
+table7 = recall_table("### Table 7 — Held-out (OpenSSL 3.3.1; run once, after the detector freeze)", "heldout")   # the same function as Table 1
+table7 += ["C1 on this split is a program built -O0 against a library built -O2. The C1 and C5 files are byte-identical to the development split's, "
+           "so those two rows repeat Table 1; the version test is C7 and C8.",
+           ""]                                                # the sentence that explains the two dynamic rows
+out_lines += table7                                           # collected for the file write
+for line in table7:                                           # TEMPORARY: shown until the file write lands
+    print(line)
+
+# Guard: the held-out dynamic rows equal Table 1's, tool by tool
+t7 = {c: recall_counts("heldout", c) for c in configs_of("heldout")}   # config -> the row's numbers
+n_same = 0                                                    # dynamic configurations compared
+for c, k in t7.items():                                       # each held-out configuration
+    if k["fc"] is not None:                                   # static: a real 3.3.1 result, nothing to equal
+        continue                                              # next configuration
+    if (k["ours"], k["qed"], k["qed_apis"]) != (t1[c]["ours"], t1[c]["qed"], t1[c]["qed_apis"]):   # same files, so the same numbers
+        sys.exit(f"table7: {c} differs from Table 1: {k} vs {t1[c]}")
+    n_same += 1                                               # count it
+h_n = sum(k["ours"][0] for k in t7.values())                  # own pairs found, whole table
+h_d = sum(k["ours"][1] for k in t7.values())                  # own pairs possible, whole table
+h_qed = sum(k["qed"][0] for k in t7.values())                 # QED traces, whole table
+h_fc_n = sum(k["fc"][0] for k in t7.values() if k["fc"] is not None)   # findcrypt pairs found, static rows
+h_fc_d = sum(k["fc"][1] for k in t7.values() if k["fc"] is not None)   # findcrypt pairs possible, static rows
+passed("table7", f"Ours {h_n}/{h_d}; QED {h_qed} traces; findcrypt {h_fc_n}/{h_fc_d}; {n_same} dynamic configurations equal Table 1's")
