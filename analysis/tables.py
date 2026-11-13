@@ -51,6 +51,23 @@ FINDCRYPT_MAP = [                                             # (compiled patter
 ]
 QV_FAMILIES = {"RSA", "ECC-P256", "DH"}                       # the Shor-broken families: QED's own definition of quantum-vulnerable (ruling 61; paper §VI-B)
 
+CONFIGS = ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C11", "C12"]   # row order for every table; sorted() would put C10 before C2
+CONFIG_LABELS = {                                             # config -> row heading, word for word from the tables doc
+    "C1":  "C1 (-O0 dyn unstripped)",                         # typed text, like the doc's own headers; never a cell
+    "C2":  "C2 (-O0 dyn stripped)",
+    "C3":  "C3 (-O0 static unstripped)",
+    "C4":  "C4 (-O0 static stripped)",
+    "C5":  "C5 (-O2 dyn unstripped)",
+    "C6":  "C6 (-O2 dyn stripped)",
+    "C7":  "C7 (-O2 static unstripped)",
+    "C8":  "C8 (-O2 static stripped)",
+    "C9":  "C9 (LTO dyn unstripped)",
+    "C10": "C10 (LTO dyn stripped)",
+    "C11": "C11 (LTO static unstripped)",
+    "C12": "C12 (LTO static stripped)",
+}
+DASH = "—"                                                    # the doc's mark for not run / not applicable
+
 def load_jsonl(path):
     """Every line of a JSONL file as a parsed dict, in file order."""
     rows = []                                                 # the parsed rows
@@ -526,29 +543,118 @@ if outcomes["trace"] != n_traces or outcomes["crashed"] != 0 or outcomes["not_at
 passed("qed_outcome", f"{outcomes['trace']} trace / {outcomes['no_trace']} no_trace / {outcomes['crashed']} crashed / {outcomes['not_attempted']} not_attempted")
 
 def denominator(split, config, family):
-    """purpose: the d in n/d -- how many programs in this split and configuration use this family"""
-    count = 0
-    for m in corpus:
-        if m["split"] == split and m["config"] == config and family in {t["family"] for t in m["truth"]}:
-            count += 1
-    return count
+    """The d in n/d: how many programs in this split and configuration use this family."""
+    count = 0                                                 # programs found so far
+    for m in corpus:                                          # the 240 rows; probes already out
+        if m["split"] == split and m["config"] == config and family in {t["family"] for t in m["truth"]}:   # right group, and the family is in truth
+            count += 1                                        # one more program uses it
+    return count                                              # the denominator
 
 def qv_denominator(split, config):
-    """purpose: QED's d -- how many binaries in this split and configuration use any Shor-broken family"""
-    count = 0
-    for m in corpus:
-        if m["split"] == split and m["config"] == config and truth_any_qv(m):
-            count += 1
-    return count
+    """QED's d: how many binaries in this split and configuration use any Shor-broken family."""
+    count = 0                                                 # binaries found so far
+    for m in corpus:                                          # the 240 rows; probes already out
+        if m["split"] == split and m["config"] == config and truth_any_qv(m):   # right group, and RSA, ECC-P256 or DH is in truth
+            count += 1                                        # one more QV binary
+    return count                                              # the denominator
 
 # Guard: the same fifteen programs sit in every configuration, so every configuration gives one answer
 expected = {"SHA-2": 6, "RSA": 3, "ECC-P256": 3, "AES": 3, "DH": 2, "DES": 1, "TDEA": 1}   # typed here only: a guard's known answer
 configs = sorted({(m["split"], m["config"]) for m in corpus})                              # the 16 (split, config) pairs, derived; sorted so a failure names the same one every run
-for split, config in configs:
-    got = {fam: denominator(split, config, fam) for fam in families}
-    if got != expected:
+for split, config in configs:                                 # each of the 16 pairs
+    got = {fam: denominator(split, config, fam) for fam in families}   # family -> d for this pair
+    if got != expected:                                       # any family off is a stop
         sys.exit(f"denominator: {split} {config} got {got}, expected {expected}")
-    qv = qv_denominator(split, config)
-    if qv != 8:
+    qv = qv_denominator(split, config)                        # QED's d for this pair
+    if qv != 8:                                               # the eight asymmetric programs
         sys.exit(f"qv_denominator: {split} {config} got {qv}, expected 8")
-passed("denominator", f"{len(configs)} configurations; {sum(expected.values())} pairs, 8 QV each")
+passed("denominator", f"{len(configs)} configurations; {sum(expected.values())} pairs, 8 QV each")   # the receipt line
+
+# ---- Score once, read many: every table reads these two dicts; no table calls a scorer ----------
+
+scores = {}                                                   # binary_id -> own-detector scorecard
+for m in sorted(corpus, key=lambda x: x["binary_id"]):        # the 240 rows, in id order
+    scores[m["binary_id"]] = score_row(own_by_id[m["binary_id"]], m)   # score it once, keep it
+
+fc_scores = {}                                                # binary_id -> findcrypt scorecard
+for bid in sorted(fc_by_id):                                  # the findcrypt rows, in id order
+    fc_scores[bid] = score_findcrypt_row(fc_by_id[bid], manifest[bid])   # score it once, keep it
+
+# Guard 1: every corpus row is scored, and nothing else (no probe row)
+corpus_ids = {m["binary_id"] for m in corpus}                 # the 240 ids
+if set(scores) != corpus_ids:                                 # compared as sets
+    sys.exit(f"scores: {len(scores)} rows scored, {len(corpus_ids)} in corpus")
+
+# Guard 2: findcrypt ran on exactly the static corpus rows
+static_ids = {m["binary_id"] for m in corpus if m["linkage"] == "static"}   # read from the manifest, never typed
+if set(fc_scores) != static_ids:                              # compared as sets
+    missing = sorted(static_ids - set(fc_scores))             # static rows with no findcrypt row
+    extra   = sorted(set(fc_scores) - static_ids)             # findcrypt rows that are not static corpus rows
+    sys.exit(f"fc_scores: missing {missing[:5]}, extra {extra[:5]}")
+
+# Guard 3: the findcrypt totals equal the logged tally (6 Nov log §2.3)
+fc_totals = Counter()                                         # verdict -> total over all findcrypt rows
+for s in fc_scores.values():                                  # each findcrypt scorecard
+    for key in ("tp", "incidental", "fp", "fn"):              # the four family lists
+        fc_totals[key] += len(s[key])                         # count the families in it
+    fc_totals["dropped"] += s["dropped"]                      # already a number: add it
+expected = {"tp": 88, "incidental": 360, "fp": 0, "fn": 64, "dropped": 960}   # typed here only: a guard's known answer
+got = {key: fc_totals[key] for key in expected}               # the same five keys, as measured
+if got != expected:                                           # any total off is a stop
+    sys.exit(f"fc_scores: totals {got}, expected {expected}")
+
+# The own detector's totals: printed for the log, not yet a guard
+own_totals = Counter()                                        # verdict -> total over the 240 rows
+for s in scores.values():                                     # each own scorecard
+    for key in ("tp", "incidental", "fp", "unattributed", "fn"):   # the five lists the tables read
+        own_totals[key] += len(s[key])                        # count the families in it
+
+passed("scores", f"{len(scores)} rows: tp {own_totals['tp']} incidental {own_totals['incidental']} fp {own_totals['fp']} "
+                 f"unattributed {own_totals['unattributed']} fn {own_totals['fn']}")
+passed("fc_scores", f"{len(fc_scores)} rows: tp {fc_totals['tp']} incidental {fc_totals['incidental']} fp {fc_totals['fp']} "
+                    f"fn {fc_totals['fn']} dropped {fc_totals['dropped']}")
+
+# ---- Table plumbing: one order, one way to pick rows, one way to write a cell ------------------
+
+unknown = sorted({m["config"] for m in corpus} - set(CONFIGS))   # configs in the corpus that CONFIGS does not list
+if unknown:                                                   # a new or misspelled config would vanish from a table
+    sys.exit(f"CONFIGS: corpus has {unknown}, not in the list")
+if set(CONFIGS) != set(CONFIG_LABELS):                        # every config needs a heading, and no heading is spare
+    sys.exit("CONFIG_LABELS: keys differ from CONFIGS")
+
+def rows_in(split, config):
+    """The corpus rows of one split and configuration, in binary_id order."""
+    rows = [m for m in corpus if m["split"] == split and m["config"] == config]   # the group's rows
+    return sorted(rows, key=lambda x: x["binary_id"])         # fixed order: two runs give one file
+
+def configs_of(split):
+    """The configurations a split has, in table order."""
+    return [c for c in CONFIGS if rows_in(split, c)]          # dev: all twelve; heldout: C1, C5, C7, C8
+
+def linkage_of(split, config):
+    """static or dynamic for one group, read from its rows."""
+    kinds = sorted({m["linkage"] for m in rows_in(split, config)})   # the linkage values seen in the group
+    if len(kinds) != 1:                                       # a group must be all static or all dynamic
+        sys.exit(f"linkage_of: {split} {config} has {kinds}")
+    return kinds[0]                                           # the one value
+
+def cell(n, d):
+    """One table cell as n/d."""
+    if d == 0:                                                # no cell that reaches here may divide by nothing
+        sys.exit(f"cell: zero denominator (n = {n})")
+    return f"{n}/{d}"                                         # never a bare percentage
+
+out_lines = []                                                # every table's markdown lines, in table order; written once at the end
+
+# Guard: every group is the same size, and the groups are the whole corpus
+group_sizes = {}                                              # (split, config) -> how many rows
+linkages = Counter()                                          # static / dynamic -> how many groups
+for s in sorted({m["split"] for m in corpus}):                # each split, in a fixed order
+    for c in configs_of(s):                                   # each of its configurations
+        group_sizes[(s, c)] = len(rows_in(s, c))              # count the group
+        linkages[linkage_of(s, c)] += 1                       # and check it is one linkage
+sizes = sorted(set(group_sizes.values()))                     # the distinct group sizes
+if len(sizes) != 1 or sum(group_sizes.values()) != len(corpus):   # one size, and nothing missed or doubled
+    sys.exit(f"groups: sizes {sizes}, total {sum(group_sizes.values())} of {len(corpus)}")
+passed("groups", f"{len(group_sizes)} groups of {sizes[0]} rows; {sum(group_sizes.values())} rows; "
+                 f"{linkages['static']} static / {linkages['dynamic']} dynamic")
