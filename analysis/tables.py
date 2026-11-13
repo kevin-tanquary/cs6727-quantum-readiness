@@ -718,3 +718,46 @@ for c, k in t1.items():                                       # each configurati
     if static and k["fc"][0] != 11:                           # typed here only: a guard's known answer
         sys.exit(f"table1: findcrypt {c} got {k['fc'][0]}, expected 11")
 passed("table1", f"Ours {ours_n}/{ours_d}; QED {qed_n} traces; findcrypt {fc_n}/{fc_d}")
+
+# ---- Table 2: per-family survival (own detector) -------------------------------------------------
+
+def family_counts(split, config, family):
+    """One family in one configuration: programs credited with it, over programs that use it."""
+    rows = rows_in(split, config)                             # the group's 15 binaries
+    n = sum(1 for m in rows if family in scores[m["binary_id"]]["tp"])   # binaries where the family is a true positive
+    return (n, denominator(split, config, family))            # n and d
+
+def family_table(title, split):
+    """The family x configuration table for one split, as markdown lines."""
+    cfgs = configs_of(split)                                  # the columns, in table order
+    lines = [title, "",                                       # the heading and a blank line
+             "| Family | d | " + " | ".join(cfgs) + " |",     # the column headers: C1 ... C12
+             "|---|---|" + "---|" * len(cfgs)]                # the markdown separator
+    for fam in families:                                      # one row per family, in the vocabulary's order
+        ds = sorted({denominator(split, c, fam) for c in cfgs})   # the family's d in every configuration
+        if len(ds) != 1:                                      # the d column shows one number, so there must be one
+            sys.exit(f"family_table: {fam} has denominators {ds}")
+        cells = [cell(*family_counts(split, c, fam)) for c in cfgs]   # the row's cells, as n/d
+        lines.append(f"| {fam} | {ds[0]} | " + " | ".join(cells) + " |")   # the finished row
+    lines += ["",                                             # a blank line under the table
+              "Cell: programs where the family is a true positive, over programs whose truth has the family (d).",
+              ""]                                             # and one after the note
+    return lines                                              # the caller collects them
+
+# Table 2: the development split
+table2 = family_table("### Table 2 — Per-family survival (own detector; OpenSSL 3.5, development split)", "dev")   # the lines
+out_lines += table2                                           # collected for the file write
+for line in table2:                                           # TEMPORARY: shown until the file write lands
+    print(line)
+
+# Guard: each column of Table 2 adds up to Table 1's Ours n for that configuration
+n_cells = 0                                                   # cells checked
+n_full = 0                                                    # cells where n equals d
+for c in configs_of("dev"):                                   # each configuration's column
+    column = [family_counts("dev", c, fam) for fam in families]   # the column's (n, d) pairs
+    col_n = sum(n for n, d in column)                         # the column's total
+    if col_n != t1[c]["ours"][0]:                             # the same data cut two ways must agree
+        sys.exit(f"table2: {c} column sums to {col_n}, Table 1 has {t1[c]['ours'][0]}")
+    n_cells += len(column)                                    # count the cells
+    n_full += sum(1 for n, d in column if n == d)             # count the full ones
+passed("table2", f"{len(families)} families x {len(configs_of('dev'))} configurations; columns sum to Table 1; {n_full} of {n_cells} cells full")
