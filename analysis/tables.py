@@ -951,3 +951,48 @@ for name, fams in TABLE4_COLUMNS:                             # each family colu
         sys.exit(f"table4: reachability {name} is {n}/{d}, expected full")
     col_d.append(d)                                           # keep the denominator
 passed("table4", f"{len(dev_claims)} tp claims; d per column {col_d}; reachability row full")
+
+# ---- Table 4, part 3: the two no-asm probe rows, each beside its dev twin ----------------------
+
+probe_rows = sorted((m for m in manifest.values() if m["probe"]), key=lambda x: x["binary_id"])   # the five probe binaries: the only place they are read
+probe_cards = {m["binary_id"]: score_row(own_by_id[m["binary_id"]], m) for m in probe_rows}       # scored here, by the same rule as the corpus
+
+def dev_twin_of_probe(p):
+    """The dev row that differs from a probe row only in asm: same program, configuration and library level."""
+    hits = [m for m in corpus if m["split"] == "dev" and m["program"] == p["program"]
+            and m["config"] == p["config"] and m["lib_opt"] == p["lib_opt"]]   # found by fields, never by a typed id
+    if len(hits) != 1:                                        # a probe row has exactly one twin
+        sys.exit(f"{p['binary_id']}: {len(hits)} dev twins")
+    return hits[0]                                            # the twin's manifest row
+
+probe_claims = tp_claims(probe_rows, probe_cards)             # the probe binaries' true-positive claims
+twin_claims = tp_claims([dev_twin_of_probe(p) for p in probe_rows], scores)   # the same programs' claims on the asm build
+
+PROBE_ROWS = [("constants",   "`no-asm` probe — constant / table scan (vs dev C3 twin)"),             # signal prefix -> row heading, from the tables doc
+              ("function_id", "`no-asm` probe — Function ID vs the -O2 FIDB (vs dev C3 twin)")]
+
+table4p = [f"| Signal | {' | '.join(name for name, _ in TABLE4_COLUMNS)} |",   # the same six family columns
+           "|---|" + "---|" * len(TABLE4_COLUMNS)]            # the markdown separator
+for prefix, label in PROBE_ROWS:                              # one row per channel under test
+    cells = []                                                # the row's cells
+    for _, fams in TABLE4_COLUMNS:                            # each family column
+        n, d = signal_counts(probe_claims, prefix, fams)      # the probe's numbers
+        tn, td = signal_counts(twin_claims, prefix, fams)     # the twin's numbers
+        cells.append(f"{cell(n, d)} (twin {cell(tn, td)})" if d else DASH)   # a family the probe does not carry: a dash
+    table4p.append(f"| {label} | " + " | ".join(cells) + " |")   # the finished row
+table4p += ["",                                               # a blank line under the table
+            f"Probe rows: the same cell over the five binaries built without assembly code, each beside the same programs on the assembly build. {DASH} = family not in the probe subset. "
+            "The probe binaries were scored against the -O2 Function ID database; their twins against the database of their own level.",
+            ""]                                               # and one after the note
+out_lines += table4p                                          # collected for the file write
+for line in table4p:                                          # TEMPORARY: shown until the file write lands
+    print(line)
+
+# Guard: the probe carries the families the tables doc says, and Function ID is silent on all of them
+probe_d = [signal_counts(probe_claims, "function_id", fams)[1] for _, fams in TABLE4_COLUMNS]   # true-positive claims per column
+probe_fid = [signal_counts(probe_claims, "function_id", fams)[0] for _, fams in TABLE4_COLUMNS] # of those, with a Function ID signal
+if probe_d != [2, 0, 0, 2, 1, 1]:                             # typed here only: a guard's known answer (RSA 2, AES 2, SHA-2 1, TDEA 1)
+    sys.exit(f"table4 probe: d per column {probe_d}, expected [2, 0, 0, 2, 1, 1]")
+if any(probe_fid):                                            # the pre-registered result: no cross-level match on any family
+    sys.exit(f"table4 probe: Function ID fired, per column {probe_fid}")
+passed("table4_probe", f"{len(probe_rows)} probe rows; d per column {probe_d}; Function ID 0 on every family")
