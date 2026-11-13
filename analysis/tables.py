@@ -658,3 +658,63 @@ if len(sizes) != 1 or sum(group_sizes.values()) != len(corpus):   # one size, an
     sys.exit(f"groups: sizes {sizes}, total {sum(group_sizes.values())} of {len(corpus)}")
 passed("groups", f"{len(group_sizes)} groups of {sizes[0]} rows; {sum(group_sizes.values())} rows; "
                  f"{linkages['static']} static / {linkages['dynamic']} dynamic")
+
+# ---- Tables 1 and 7: recall by tool x configuration (one pair of functions serves both) --------
+
+def recall_counts(split, config):
+    """One configuration's numbers for the three tools, as numbers, before any text."""
+    rows = rows_in(split, config)                             # the group's 15 binaries
+    d_pairs = sum(denominator(split, config, fam) for fam in families)   # possible (binary, family) pairs: 19
+    ours_n = sum(len(scores[m["binary_id"]]["tp"]) for m in rows)        # pairs the own detector found
+    qv_rows = [m for m in rows if truth_any_qv(m)]            # the binaries QED is scored on: RSA, ECC-P256 or DH in truth
+    qed_n = sum(1 for m in qv_rows if qed_outcome(qed_by_id[m["binary_id"]]) == "trace")   # of those, how many QED traced
+    qed_apis = sum(1 for m in qv_rows if qed_by_id[m["binary_id"]]["qed_apis"])            # of those, how many import a crypto API (phase 2, the stable figure)
+    if linkage_of(split, config) == "static":                 # findcrypt was run on static binaries only
+        fc = (sum(len(fc_scores[m["binary_id"]]["tp"]) for m in rows), d_pairs)   # pairs findcrypt found, over the same 19
+    else:                                                     # dynamic: not run
+        fc = None                                             # no value at all -- not a zero
+    return {"ours": (ours_n, d_pairs),                        # n and d, per pair
+            "qed": (qed_n, qv_denominator(split, config)),    # n and d, per binary
+            "qed_apis": qed_apis,                             # the figure shown beside the QED cell
+            "fc": fc}                                         # n and d, or None
+
+def recall_table(title, split):
+    """The recall table for one split, as markdown lines."""
+    lines = [title, "",                                       # the heading and a blank line
+             "| Config | Ours | QED | findcrypt-yara |",      # the column headers
+             "|---|---|---|---|"]                             # the markdown separator
+    for c in configs_of(split):                               # one row per configuration, in table order
+        k = recall_counts(split, c)                           # the row's numbers
+        ours_cell = cell(*k["ours"])                          # n/d over pairs
+        qed_cell = f"{cell(*k['qed'])} (apis {k['qed_apis']})"   # n/d over QV binaries, phase-2 figure beside it
+        fc_cell = cell(*k["fc"]) if k["fc"] is not None else DASH   # n/d on static, a dash on dynamic
+        lines.append(f"| {CONFIG_LABELS[c]} | {ours_cell} | {qed_cell} | {fc_cell} |")   # the finished row
+    lines += ["",                                             # a blank line under the table
+              f"Legend: {DASH} = not run. Ours and findcrypt-yara: (binary, family) pairs found over pairs in truth. "
+              "QED: binaries with a trace over binaries whose truth has RSA, ECC-P256 or DH; apis = those binaries that import a crypto API.",
+              ""]                                             # and one after the legend
+    return lines                                              # the caller collects them
+
+# Table 1: the development split
+table1 = recall_table("### Table 1 — Headline: detection rate by tool × configuration (OpenSSL 3.5, development split)", "dev")   # the lines
+out_lines += table1                                           # collected for the file write
+for line in table1:                                           # TEMPORARY: shown until the file write lands
+    print(line)
+
+# Guard: Table 1 against the logged numbers (6 Nov log §8)
+t1 = {c: recall_counts("dev", c) for c in configs_of("dev")}  # config -> the row's numbers
+ours_n = sum(k["ours"][0] for k in t1.values())               # own pairs found, whole table
+ours_d = sum(k["ours"][1] for k in t1.values())               # own pairs possible, whole table
+qed_n = sum(k["qed"][0] for k in t1.values())                 # QED traces, whole table
+fc_n = sum(k["fc"][0] for k in t1.values() if k["fc"] is not None)   # findcrypt pairs found, static rows
+fc_d = sum(k["fc"][1] for k in t1.values() if k["fc"] is not None)   # findcrypt pairs possible, static rows
+if ours_n != 228 or ours_d != 228:                            # typed here only: a guard's known answer (12 x 19)
+    sys.exit(f"table1: Ours {ours_n}/{ours_d}, expected 228/228")
+for c, k in t1.items():                                       # each configuration's row
+    static = k["fc"] is not None                              # findcrypt has a value only on static rows
+    want_qed = 0 if static else k["qed"][1]                   # QED: nothing on static, every QV binary on dynamic
+    if k["qed"][0] != want_qed:                               # a guard's known answer, by linkage
+        sys.exit(f"table1: QED {c} got {k['qed'][0]}, expected {want_qed}")
+    if static and k["fc"][0] != 11:                           # typed here only: a guard's known answer
+        sys.exit(f"table1: findcrypt {c} got {k['fc'][0]}, expected 11")
+passed("table1", f"Ours {ours_n}/{ours_d}; QED {qed_n} traces; findcrypt {fc_n}/{fc_d}")
