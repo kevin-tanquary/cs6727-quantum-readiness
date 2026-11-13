@@ -820,3 +820,53 @@ dropped_fc = sum(k["fc"][2] for k in t3a.values() if k["fc"] is not None)  # fin
 if (fp_ours, fp_qed, fp_fc) != (0, 0, 0):                     # typed here only: a guard's known answer
     sys.exit(f"table3a: FP ours {fp_ours}, QED {fp_qed}, findcrypt {fp_fc}; expected 0, 0, 0")
 passed("table3a", f"FP ours {fp_ours} / QED {fp_qed} / findcrypt {fp_fc}; findcrypt dropped {dropped_fc}")
+
+# ---- Table 3b: incidental detection (static configurations) -------------------------------------
+
+def incidental_counts(split, config):
+    """One static configuration: incidental families for the two tools, over the programs that link OpenSSL."""
+    all_rows = rows_in(split, config)                         # the group's 15 binaries
+    rows = [m for m in all_rows if m["providers"]]            # the negative loads no provider and links no library: out (ruling 71)
+    ours_n = sum(len(scores[m["binary_id"]]["incidental"]) for m in rows)     # own claims that are linked in but not used
+    fc_n = sum(len(fc_scores[m["binary_id"]]["incidental"]) for m in rows)    # findcrypt families that are linked in but not used
+    return {"rows": len(rows),                                # the mean's denominator
+            "excluded": len(all_rows) - len(rows),            # how many binaries were left out
+            "ours": ours_n, "fc": fc_n}                       # the two numerators
+
+def mean_cell(n, d):
+    """A Table 3b cell: the mean to two decimals, with its n/d in parentheses."""
+    return f"{n / d:.2f} ({cell(n, d)})"                      # cell() stops on a zero denominator
+
+def incidental_table(title, split):
+    """The incidental table for one split's static configurations, as markdown lines."""
+    lines = [title, "",                                       # the heading and a blank line
+             "| Config | Ours | findcrypt-yara |",            # the column headers
+             "|---|---|---|"]                                 # the markdown separator
+    for c in configs_of(split):                               # each configuration, in table order
+        if linkage_of(split, c) != "static":                  # dynamic: no library code in the image, so nothing incidental
+            continue                                          # next configuration
+        k = incidental_counts(split, c)                       # the row's numbers
+        lines.append(f"| {CONFIG_LABELS[c]} | {mean_cell(k['ours'], k['rows'])} | {mean_cell(k['fc'], k['rows'])} |")   # the finished row
+    lines += ["",                                             # a blank line under the table
+              "Cell: mean per binary of families the tool reported that are linked into the image but not used by the program, "
+              "with the count over the number of binaries in parentheses. Over the programs that link OpenSSL; the negative links nothing and is left out.",
+              ""]                                             # and one after the note
+    return lines                                              # the caller collects them
+
+# Table 3b: the development split
+table3b = incidental_table("### Table 3b — Incidental detection (static configurations; OpenSSL 3.5, development split)", "dev")   # the lines
+out_lines += table3b                                          # collected for the file write
+for line in table3b:                                          # TEMPORARY: shown until the file write lands
+    print(line)
+
+# Guard: one binary left out per configuration, and findcrypt's count is the logged one
+static_cfgs = [c for c in configs_of("dev") if linkage_of("dev", c) == "static"]   # the table's rows
+t3b = {c: incidental_counts("dev", c) for c in static_cfgs}   # config -> the row's numbers
+for c, k in t3b.items():                                      # each static configuration
+    if k["excluded"] != 1:                                    # only the negative may be left out
+        sys.exit(f"table3b: {c} left out {k['excluded']} binaries, expected 1")
+    if k["fc"] != 45:                                         # typed here only: a guard's known answer (360 over 8 configurations)
+        sys.exit(f"table3b: findcrypt {c} got {k['fc']}, expected 45")
+ours_inc = sorted({k["ours"] for k in t3b.values()})          # the distinct own counts across the rows
+n_rows = sorted({k["rows"] for k in t3b.values()})            # the distinct denominators across the rows
+passed("table3b", f"{len(t3b)} static configurations; {n_rows} programs each; incidental ours {ours_inc} / findcrypt [45]")
