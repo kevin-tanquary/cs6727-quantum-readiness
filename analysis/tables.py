@@ -71,7 +71,7 @@ CONFIG_LABELS = {                                             # config -> row he
     "C11": "C11 (LTO static unstripped)",
     "C12": "C12 (LTO static stripped)",
 }
-DASH = "—"                                                    # the doc's mark for not run / not applicable
+DASH = "—"                                                    # the mark for not run, or no such row
 
 def load_jsonl(path):
     """Every line of a JSONL file as a parsed dict, in file order."""
@@ -649,6 +649,12 @@ def cell(n, d):
         sys.exit(f"cell: zero denominator (n = {n})")
     return f"{n}/{d}"                                         # never a bare percentage
 
+def empty_cell(n, d):
+    """A cell with nothing to count, written 0/0. Stops unless both numbers are zero."""
+    if n != 0 or d != 0:                                      # a real fraction must go through cell()
+        sys.exit(f"empty_cell: got {n}/{d}, expected 0/0")
+    return f"{n}/{d}"                                         # 0/0: measured, nothing to count
+
 out_lines = []                                                # every table's markdown lines, in table order; written once at the end
 
 # Guard: every group is the same size, and the groups are the whole corpus
@@ -784,7 +790,7 @@ def fp_counts(split, config):
 def precision_cell(fp, tp):
     """A Table 3a cell: the FP count, with precision as n/d in parentheses."""
     if tp + fp == 0:                                          # the tool claimed nothing here
-        return f"{fp} ({DASH})"                               # precision has nothing to divide by
+        return f"{fp} ({empty_cell(tp, tp + fp)})"            # 0/0: it ran and claimed nothing
     return f"{fp} ({cell(tp, tp + fp)})"                      # right claims over all scored claims
 
 def fp_table(title, split):
@@ -800,7 +806,7 @@ def fp_table(title, split):
             fc_cell, drop_cell = DASH, DASH                   # two dashes
         lines.append(f"| {CONFIG_LABELS[c]} | {precision_cell(*k['ours'])} | {precision_cell(*k['qed'])} | {fc_cell} | {drop_cell} |")   # the finished row
     lines += ["",                                             # a blank line under the table
-              f"Cell: false positives, with precision in parentheses as true positives over (true + false positives); {DASH} = not run, or no claim to take a precision over. "
+              f"Cell: false positives, with precision in parentheses as true positives over (true + false positives); {DASH} = not run; 0/0 = the tool ran and made no claim, so there is no precision to take. "
               "Incidental detections are not false positives and are in neither number (Table 3b). "
               "Dropped: findcrypt labels outside the seven families, counted beside the cell and never scored. QED is scored per binary.",
               ""]                                             # and one after the note
@@ -900,7 +906,7 @@ def signal_cells(claims, prefix):
     out = []                                                  # the cells, in column order
     for _, fams in TABLE4_COLUMNS:                            # each family column
         n, d = signal_counts(claims, prefix, fams)            # the cell's numbers
-        out.append(cell(n, d) if d else DASH)                 # no true positive in this column here: a dash, on purpose
+        out.append(cell(n, d) if d else empty_cell(n, d))     # no true positive in this column: 0/0
     return out                                                # six cells
 
 def signal_table(title, split):
@@ -952,16 +958,16 @@ passed("table4", f"{len(dev_claims)} tp claims; d per column {col_d}; reachabili
 probe_rows = sorted((m for m in manifest.values() if m["probe"]), key=lambda x: x["binary_id"])   # the five probe binaries: the only place they are read
 probe_cards = {m["binary_id"]: score_row(own_by_id[m["binary_id"]], m) for m in probe_rows}       # scored here, by the same rule as the corpus
 
-def dev_twin_of_probe(p):
-    """The dev row that differs from a probe row only in asm: same program, configuration and library level."""
-    hits = [m for m in corpus if m["split"] == "dev" and m["program"] == p["program"]
-            and m["config"] == p["config"] and m["lib_opt"] == p["lib_opt"]]   # found by fields, never by a typed id
-    if len(hits) != 1:                                        # a probe row has exactly one twin
-        sys.exit(f"{p['binary_id']}: {len(hits)} dev twins")
-    return hits[0]                                            # the twin's manifest row
+def dev_row_like(row):
+    """The dev row with the same program, configuration and library level as the given row."""
+    hits = [m for m in corpus if m["split"] == "dev" and m["program"] == row["program"]
+            and m["config"] == row["config"] and m["lib_opt"] == row["lib_opt"]]   # found by fields, never by a typed id
+    if len(hits) != 1:                                        # there must be exactly one
+        sys.exit(f"{row['binary_id']}: {len(hits)} dev rows like it")
+    return hits[0]                                            # that dev row, from the manifest
 
 probe_claims = tp_claims(probe_rows, probe_cards)             # the probe binaries' true-positive claims
-twin_claims = tp_claims([dev_twin_of_probe(p) for p in probe_rows], scores)   # the same programs' claims on the asm build
+twin_claims = tp_claims([dev_row_like(p) for p in probe_rows], scores)   # the same programs' claims on the asm build
 
 PROBE_ROWS = [("constants",   "`no-asm` probe — constant / table scan (vs dev C3 twin)"),             # signal prefix -> row heading, from the tables doc
               ("function_id", "`no-asm` probe — Function ID vs the -O2 FIDB (vs dev C3 twin)")]
@@ -973,10 +979,13 @@ for prefix, label in PROBE_ROWS:                              # one row per chan
     for _, fams in TABLE4_COLUMNS:                            # each family column
         n, d = signal_counts(probe_claims, prefix, fams)      # the probe's numbers
         tn, td = signal_counts(twin_claims, prefix, fams)     # the twin's numbers
-        cells.append(f"{cell(n, d)} (twin {cell(tn, td)})" if d else DASH)   # a family the probe does not carry: a dash
+        if d:                                                 # a probe program uses this family
+            cells.append(f"{cell(n, d)} (twin {cell(tn, td)})")   # the probe's n/d beside the twin's
+        else:                                                 # no probe program uses it
+            cells.append(f"{empty_cell(n, d)} (twin {empty_cell(tn, td)})")   # 0/0 on both builds
     table4p.append(f"| {label} | " + " | ".join(cells) + " |")   # the finished row
 table4p += ["",                                               # a blank line under the table
-            f"Probe rows: the same cell over the five binaries built without assembly code, each beside the same programs on the assembly build. {DASH} = family not in the probe subset. "
+            "Probe rows: the same cell over the five binaries built without assembly code, each beside the same programs on the assembly build. 0/0 = no probe program uses the family. "
             "The probe binaries were scored against the -O2 Function ID database; their twins against the database of their own level.",
             ""]                                               # and one after the note
 out_lines += table4p                                          # collected for the file write
@@ -1029,7 +1038,7 @@ def fid_kept(config, family):
     for m in rows_in("heldout", config):                      # each held-out binary of the configuration
         if not m["providers"]:                                # the negative links no library
             continue                                          # next binary
-        tw = dev_twin_of_probe(m)                             # the dev row with the same program, configuration and library level
+        tw = dev_row_like(m)                                  # the dev row with the same program, configuration and library level
         pairs.add((fid_names(m["binary_id"], family), fid_names(tw["binary_id"], family)))   # this program's counts
     if len(pairs) != 1:                                       # the counts are the library's, so every program must agree
         sys.exit(f"fid_kept: {config} {family} differs across programs: {sorted(pairs)}")
@@ -1098,9 +1107,9 @@ table8 = ["### Table 8 — Analysis cost", "",                  # the heading an
           "|---|---|---|---|",                                # the markdown separator
           cost_line(f"Ours — held-out split, first analysis ({versions(ours_held)})", ours_held, ["peak_rss_mb"]),   # includes Ghidra's analysis
           cost_line(f"Ours — development split, re-extract from cached projects ({versions(ours_dev)})", ours_dev, ["peak_rss_mb"]),   # the channels only
-          cost_line("QED (phases 1–2)", qed_early, ["peak_rss_mb_phase1", "peak_rss_mb_phase2"]),   # runs that stopped early
-          cost_line("QED (phase 3, angr)", qed_p3, ["peak_rss_mb_phase3"]),   # runs that traced
-          cost_line("findcrypt-yara", fc_dev, ["peak_rss_mb"]),   # static rows only
+          cost_line("QED (phases 1–2) — development split", qed_early, ["peak_rss_mb_phase1", "peak_rss_mb_phase2"]),   # runs that stopped early
+          cost_line("QED (phase 3, angr) — development split", qed_p3, ["peak_rss_mb_phase3"]),   # runs that traced
+          cost_line("findcrypt-yara — development split", fc_dev, ["peak_rss_mb"]),   # static rows only
           "",                                                 # a blank line under the table
           f"Median wall-clock seconds per binary, with the number of rows in parentheses; {DASH} = no such row. Peak RSS is the largest figure over the rows, a process high-water mark. "
           "The two Ours lines are two kinds of run. The held-out rows are each binary's first analysis, Ghidra's own analysis included; one of them was later re-extracted and carries the second version shown. "
@@ -1115,6 +1124,52 @@ if max(p3_all) != 201:                                        # typed here only:
     sys.exit(f"table8: phase-3 peak {max(p3_all)} MB over {len(p3_all)} rows, expected 201")
 passed("table8", f"rows ours {len(ours_held)} held-out + {len(ours_dev)} dev / QED early {len(qed_early)} / QED phase 3 {len(qed_p3)} / findcrypt {len(fc_dev)}; "
                  f"phase-3 peak {max(p3_all)} MB over {len(p3_all)} traced rows")
+
+# ---- Alignment: pad the columns so the raw file lines up -----------------------------------------
+
+def align_tables(lines):
+    """Pad each markdown table so its columns line up in the raw file. Spacing only."""
+    out = []                                                  # the finished lines
+    block = []                                                # rows of the table being read
+    n_tables = 0                                              # tables padded so far
+    for line in lines + [None]:                               # None marks the end and closes the last table
+        if line is not None and line.startswith("|"):         # a table row
+            if not line.endswith("|"):                        # every row must close its last cell
+                sys.exit(f"align_tables: row does not end in '|': {line}")
+            block.append([c.strip() for c in line[1:-1].split("|")])   # the row's cells, trimmed
+            continue                                          # keep reading the table
+        if block:                                             # the table has just ended
+            if len({len(row) for row in block}) != 1:         # a stray '|' in a cell would add a column
+                sys.exit(f"align_tables: uneven column counts in table {n_tables + 1}")
+            is_rule = [all(c and set(c) == {"-"} for c in row) for row in block]   # which rows are the |---|---| line
+            text_rows = [row for row, rule in zip(block, is_rule) if not rule]     # the heading and data rows
+            widths = [max(3, *(len(row[i]) for row in text_rows)) for i in range(len(block[0]))]   # widest cell in each column
+            for row, rule in zip(block, is_rule):             # write each row back
+                if rule:                                      # the separator row
+                    out.append("|" + "|".join("-" * (w + 2) for w in widths) + "|")   # dashes to the full width
+                else:                                         # a heading or data row
+                    out.append("| " + " | ".join(c.ljust(w) for c, w in zip(row, widths)) + " |")   # cells padded with spaces
+            n_tables += 1                                     # count the table
+            block = []                                        # ready for the next table
+        if line is not None:                                  # an ordinary line
+            out.append(line)                                  # kept as it is
+    return out, n_tables                                      # the lines, and how many tables were padded
+
+def squash(text):
+    """A line without its spaces and hyphens: the part alignment must not change."""
+    return text.replace(" ", "").replace("-", "")             # padding and separator dashes removed
+
+aligned, n_tables = align_tables(out_lines)                   # pad every table
+
+# Guard: alignment changed spacing only
+if len(aligned) != len(out_lines):                            # no line added or lost
+    sys.exit(f"align: {len(out_lines)} lines in, {len(aligned)} out")
+for before, after in zip(out_lines, aligned):                 # line by line
+    if squash(before) != squash(after):                       # the text itself must be the same
+        sys.exit(f"align: text changed: {before!r} -> {after!r}")
+n_table_rows = sum(1 for line in aligned if line.startswith("|"))   # rows that were padded
+passed("align", f"{n_tables} tables; {n_table_rows} rows padded; text unchanged")
+out_lines = aligned                                           # the file is written from the padded lines
 
 # ---- Output: one file, written once ---------------------------------------------------------------
 
