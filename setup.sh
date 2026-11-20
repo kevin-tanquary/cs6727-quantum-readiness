@@ -12,7 +12,10 @@ sudo apt update
 # PATCH: full-upgrade removed. It violated the freeze discipline (25 Aug):
 # re-running this script must never drift the environment. Upgrade manually
 # (and deliberately) before corpus freeze; never after.
-sudo apt install -y kali-win-kex tmux git build-essential x11-apps
+# PATCH (19 Nov): both installs run with DEBIAN_FRONTEND=noninteractive, so a package that
+# would stop to ask a question (keyboard-configuration asks for a keyboard layout) takes its
+# default instead. A setup script that waits at a dialog is not reproducible by script alone.
+sudo env DEBIAN_FRONTEND=noninteractive apt install -y kali-win-kex tmux git build-essential x11-apps
 
 # PATCH: guarded — was `tee -a`, which appended a duplicate [user] block on
 # every run (the wsl.conf warning). Now writes only if absent.
@@ -20,7 +23,7 @@ grep -qF "default=$USER" /etc/wsl.conf 2>/dev/null || \
   printf '[user]\ndefault=%s\n' "$USER" | sudo tee -a /etc/wsl.conf
 
 # --- toolchain ---
-sudo apt install -y openjdk-21-jdk gcc clang make cmake binutils python3 python3-pip python3-venv unzip curl wget
+sudo env DEBIAN_FRONTEND=noninteractive apt install -y openjdk-21-jdk gcc clang make cmake binutils python3 python3-pip python3-venv unzip curl wget
 # PATCH (12 Sept): hold list matched to the environment as frozen 8–9 Sept
 # (9 Sept log §3; timetable Window 2). Was `gcc clang binutils openjdk-21-jdk`,
 # which left gcc-15 and libc6-dev floating on a clean-image rebuild.
