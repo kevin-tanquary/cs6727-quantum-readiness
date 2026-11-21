@@ -257,3 +257,20 @@ Ten boxes, all in `docs/CS6727_Timetable.md`: related work, evaluation chapter, 
 Before the commit: `echo $WSL_DISTRO_NAME` → the working install, not `kali-rebuild`; `git status --short` before and after staging (these two files only); `grep -c $'\r'` on each (6(o)); `git grep --cached -n -E '/home/[A-Za-z]'` → the two accepted lines only; `git ls-files -s | grep -v 100644` → the nine scripts of footnote 6(h) and no other; `git log -1 --oneline` after. Then the Windows-side copies of the timetable and this log are synced (6(a)).
 
 **Scratch at hand-off:** on the working box, none. On the clean image, the scratch results file, the Ghidra projects of the 245 rows analysed and the version read-out, all under `$HOME/cs6727-scratch/`, and gone with the image. On the Windows side, the bundle folder (item 1).
+
+## Addendum — 20 November 2026, after the hand-off commit (`14c57b1`)
+
+Three things done after this log was committed and pushed (`14c57b1`, `HEAD -> master, origin/master`). No repo file but this one changes.
+
+1. **The clean image was removed (T; 20:27).** `wsl --unregister kali-rebuild` → `The operation completed successfully.`; `wsl --list --verbose` then lists `kali-linux` alone. §8 item 1's first half is done.
+2. **A copy of two scratch files was kept — a correction to §9.** §9 says the scratch results file and the version read-out are "gone with the image". Before the image was removed both were copied to the bundle folder on the Windows side (T; 20:24, run inside `kali-rebuild`):
+
+   ```
+   5f10e8208246e1a9c83229e926cc2f3f11f6f46e128b429adfdf6040d9ecc876  rebuild_results.jsonl
+   750817b5c84b78b4cb5234845abc8911b27996f599d84ea9af3f441130f40465  versions.rebuild.txt
+   ```
+
+   `rebuild_results.jsonl` is the 605 rows of §2.8, the file the comparison was made on. Neither file is in the repo. The Ghidra projects went with the image.
+3. **The repo bundle in that folder is one commit behind.** `repo.bundle` holds `master` at `3e7a1cd` (§2.3), the commit the clean image ran; `master` is now at `14c57b1`, which adds this log and the timetable edits and changes no script. If the folder becomes what a public reader is given (§8 item 2), the bundle is remade or left out.
+
+**The bundle folder as it stands:** `corpus-bin.tar`, `corpus-lib.tar`, `fid.tar`, `repo.bundle`, `BUNDLE.sha256` (§2.3), `rebuild_results.jsonl` and `versions.rebuild.txt`. It is kept until the make-public box is decided.
